@@ -26,11 +26,13 @@ PIN attempts or application writes. Other cards must be qualified independently.
 make all ifd check check-ifd
 make install PREFIX=/usr DESTDIR=/tmp/ifd-blade-stage
 # From packages/debian, with this repo clean on branch debian:
-./build-from-git.sh ../../ifd-blade --profiles=cross
+BLADE_SBUILD_BUILD_ARCH=amd64 ./build-from-git.sh ../../ifd-blade --profiles=cross
 ```
 
 The source is a standalone git repository with Debian packaging on branch `debian`.
 Use `--profiles=cross` to remove sbuild’s default `nocheck` cross profile.
+The explicit build architecture selects the native amd64 chroot.
+Without it the shared script retains its existing sparc64/QEMU default.
 The sbuild workflow cross compiles for sparc64 and executes model tests natively
 on the build host. Packages: `ifd-blade`, `bladesc`, `libbladesc0`,
 `libbladesc-dev`, and generated debug symbol packages.
