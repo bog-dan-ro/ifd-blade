@@ -1,0 +1,4 @@
+usr/include/*.h
+usr/lib/*/libbladesc.so
+usr/lib/*/libbladesc.a
+usr/lib/*/pkgconfig/libbladesc.pc

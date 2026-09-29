@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    /usr/libexec/ifd-blade/configure-kernel
+    if [ -d /run/udev ]; then
+        udevadm control --reload-rules
+        udevadm trigger --action=change --subsystem-match=i2c-dev --attr-match='name=SMBus ALI1535 adapter*'
+        udevadm settle
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        systemctl try-restart pcscd.service || true
+    fi
+fi
+#DEBHELPER#

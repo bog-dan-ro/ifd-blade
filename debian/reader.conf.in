@@ -1,0 +1,5 @@
+# One slot, uniquely discovered ALI1535 adapter. No scans or forced selection.
+FRIENDLYNAME "Blade STC Plus"
+DEVICENAME ali1535
+LIBPATH /usr/lib/@MULTIARCH@/pcsc/drivers/libifd-blade.so
+CHANNELID 0

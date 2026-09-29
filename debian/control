@@ -1,0 +1,45 @@
+Source: ifd-blade
+Section: misc
+Priority: optional
+Maintainer: BogDan Vatra <bogdan@kde.org>
+Build-Depends: debhelper-compat (= 13), libpcsclite-dev, python3:native
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+
+Package: ifd-blade
+Architecture: linux-any
+Depends: ${shlibs:Depends}, ${misc:Depends}, pcscd, udev, kmod
+Suggests: pcsc-tools, bladesc
+Description: PC/SC handler for the Sun Blade STC Plus reader
+ IFD3 contact smartcard handler for the STC Plus reader attached to the
+ ALI1535 SMBus in Sun Blade workstations. Provides qualified T=0 profiles
+ and default-speed T=1/LRC with the matching kernel polling patch.
+ .
+ Configures only the ALI1535 device for pcscd access, automatic recovery
+ after daemon restart and realtime scheduling for the T=1 worker.
+
+Package: bladesc
+Architecture: linux-any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: CLI for the Sun Blade STC Plus smartcard reader
+ Direct reader presence, ATR decoding, activation and bounded T=0/T=1
+ APDU sessions. The CLI shares exclusive adapter ownership with the
+ PC/SC handler and validates command batches before hardware access.
+
+Package: libbladesc0
+Architecture: linux-any
+Multi-Arch: same
+Section: libs
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: Sun Blade STC Plus smartcard library
+ C11 reader and protocol engine with persistent T=0/T=1 sessions,
+ finite command deadlines, power cleanup and a Linux SMBus backend.
+ Broader unqualified profiles have offline model coverage only.
+
+Package: libbladesc-dev
+Architecture: linux-any
+Multi-Arch: same
+Section: libdevel
+Depends: libbladesc0 (= ${binary:Version}), ${misc:Depends}
+Description: development files for the Blade smartcard library
+ Public C headers, static library and pkg-config metadata for libbladesc.

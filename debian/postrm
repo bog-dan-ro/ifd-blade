@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+    rm -f /etc/modprobe.d/ifd-blade-polling.conf
+    if [ -d /run/udev ]; then
+        udevadm control --reload-rules
+        udevadm trigger --action=change --subsystem-match=i2c-dev --attr-match='name=SMBus ALI1535 adapter*'
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        systemctl try-restart pcscd.service || true
+    fi
+fi
+#DEBHELPER#

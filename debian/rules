@@ -1,0 +1,31 @@
+#!/usr/bin/make -f
+include /usr/share/dpkg/architecture.mk
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+include /usr/share/dpkg/buildflags.mk
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	$(MAKE) BUILD=build-package CC=$(DEB_HOST_GNU_TYPE)-gcc AR=$(DEB_HOST_GNU_TYPE)-ar all ifd
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	$(MAKE) BUILD=build-native CC=$(DEB_BUILD_GNU_TYPE)-gcc AR=$(DEB_BUILD_GNU_TYPE)-ar check check-ifd
+endif
+
+override_dh_auto_install:
+	$(MAKE) BUILD=build-package CC=$(DEB_HOST_GNU_TYPE)-gcc AR=$(DEB_HOST_GNU_TYPE)-ar install DESTDIR=$(CURDIR)/debian/tmp PREFIX=/usr LIBDIR=/usr/lib/$(DEB_HOST_MULTIARCH)
+	sed 's|@MULTIARCH@|$(DEB_HOST_MULTIARCH)|g' debian/reader.conf.in > debian/reader.conf
+	install -Dm644 debian/reader.conf debian/tmp/etc/reader.conf.d/ifd-blade
+	install -Dm644 debian/70-ifd-blade.rules debian/tmp/usr/lib/udev/rules.d/70-ifd-blade.rules
+	install -Dm644 debian/pcscd.conf debian/tmp/usr/lib/systemd/system/pcscd.service.d/ifd-blade.conf
+	install -Dm644 debian/modules-load.conf debian/tmp/usr/lib/modules-load.d/ifd-blade.conf
+	install -Dm755 debian/configure-kernel debian/tmp/usr/libexec/ifd-blade/configure-kernel
+
+override_dh_auto_clean:
+	rm -rf build-package build-native
+	rm -f debian/reader.conf
+
+override_dh_makeshlibs:
+	dh_makeshlibs -V 'libbladesc0 (>= 0.1.0)'

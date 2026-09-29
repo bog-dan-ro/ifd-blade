@@ -1,0 +1,12 @@
+/build*/
+/debian/.debhelper/
+/debian/files
+/debian/*.substvars
+/debian/ifd-blade/
+/debian/bladesc/
+/debian/libbladesc0/
+/debian/libbladesc-dev/
+/debian/tmp/
+/debian/*.debhelper.log
+/debian/*.debhelper
+/debian/reader.conf

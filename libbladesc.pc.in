@@ -1,0 +1,10 @@
+prefix=@PREFIX@
+libdir=@LIBDIR@
+includedir=${prefix}/include
+
+Name: libbladesc
+Description: Sun Blade STC Plus smartcard library
+Version: @VERSION@
+Libs: -L${libdir} -lbladesc
+Libs.private: -pthread
+Cflags: -I${includedir}

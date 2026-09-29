@@ -1,0 +1,8 @@
+ifd-blade (0.1.0-1) unstable; urgency=medium
+
+  * Initial release of the Blade STC Plus IFD handler, library and CLI.
+  * Enforce qualified T=0 and default-speed T=1/LRC profiles.
+  * Recover stale power under exclusive ownership after daemon restart.
+  * Package pcscd access, realtime scheduling and named adapter discovery.
+
+ -- BogDan Vatra <bogdan@kde.org>  Tue, 29 Sep 2026 12:00:00 +0300

@@ -1,0 +1,1 @@
+SUBSYSTEM=="i2c-dev", ATTR{name}=="SMBus ALI1535 adapter*", GROUP="pcscd", MODE="0660"

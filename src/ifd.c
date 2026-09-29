@@ -1,0 +1,269 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
+/* PC/SC IFD3 frontend. One named ALI1535 adapter and one contact slot (T=0/T=1). */
+#include "bladesc.h"
+#include "bladesc_linux.h"
+#include <ifdhandler.h>
+#include <reader.h>
+#include <errno.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+static struct bsc_backend bus;
+static struct bsc_reader *reader;
+static struct bsc_result state;
+static DWORD slot;
+static int powered;
+static struct bsc_options options;
+static struct bsc_linux_info linux_info;
+
+static int supported_profile(void)
+{
+	if (state.atr_info.inverse) return 0;
+	if (!state.protocol) return (state.t0.etu==372 || state.t0.etu==94) && state.t0.wi==10;
+	struct sched_param schedule;
+	return linux_info.reader_fast_poll && sched_getscheduler(0)==SCHED_RR &&
+		!sched_getparam(0,&schedule) && schedule.sched_priority>=5 &&
+		state.t1.ta1==0x11 && !state.t1.crc && state.t1.cwi>=5 && state.t1.bwi==4;
+}
+static void trace_bus(void *context, const char *phase, int64_t ms, char operation,
+		      uint8_t reg, uint8_t value, int error)
+{
+	(void)context;
+	fprintf(stderr,"bladesc t=%lldms %s %c physical[%02x]=%02x rc=%d\n",
+		(long long)ms,phase,operation,reg,value,error);
+}
+
+static RESPONSECODE error_code(int rc)
+{
+	if (!rc) return IFD_SUCCESS;
+	if (rc == -ENOMEDIUM || rc == -ENOTCONN) return IFD_ICC_NOT_PRESENT;
+	if (rc == -ENODEV || rc == -ENOENT) return IFD_NO_SUCH_DEVICE;
+	if (rc == -ETIMEDOUT) return IFD_RESPONSE_TIMEOUT;
+	if (rc == -EPROTONOSUPPORT || rc == -EOPNOTSUPP) return IFD_NOT_SUPPORTED;
+	return IFD_COMMUNICATION_ERROR;
+}
+static int valid(DWORD lun) { return reader && lun == slot; }
+static int close_reader(void)
+{
+	int rc = bsc_session_end(reader, &options, &state);
+	powered = 0;
+	/* Destroy retries pending cleanup once; release resources and preserve
+	 *the first failure even when a physical shutdown cannot be verified. */
+	bsc_reader_destroy(reader); reader = NULL;
+	bsc_linux_close(&bus); memset(&state, 0, sizeof(state));
+	return rc;
+}
+/* pcscd's SIGTERM path exits directly. A normal process exit or dlclose must
+ *also shut down a powered session, even without an explicit IFD close call.
+ *SIGKILL, crashes and a stuck backend cannot be repaired by this callback. */
+static void close_on_exit(void) __attribute__((destructor));
+static void close_on_exit(void)
+{
+	pthread_mutex_lock(&mutex);
+	if (reader) (void)close_reader();
+	pthread_mutex_unlock(&mutex);
+}
+
+RESPONSECODE IFDHCreateChannelByName(DWORD lun, LPSTR device)
+{
+	int rc;
+	pthread_mutex_lock(&mutex);
+	if (reader || (lun & 0xffff) || !device) rc = -EINVAL;
+	else {
+		options = (struct bsc_options){.protocol=BSC_PROTOCOL_AUTO};
+		const char *tracing = getenv("BLADESC_TRACE");
+		if (tracing && !strcmp(tracing,"1")) options.trace = trace_bus;
+		rc = bsc_linux_open(&bus, device, &linux_info);
+		if (!rc) rc = bsc_reader_create(&reader, &bus);
+		if (!rc) rc = bsc_reader_prepare(reader, &options, &state);
+		/* bsc_linux_open owns the adapter flock. Recover stale power/timing
+		 *left by a previous process before pcscd starts polling/activation. */
+		if (!rc) rc = bsc_reader_recover(reader, &options, &state);
+		if (rc) {
+			bsc_reader_destroy(reader); reader = NULL;
+			bsc_linux_close(&bus);
+		} else { slot = lun; powered = 0; }
+	}
+	pthread_mutex_unlock(&mutex);
+	return error_code(rc);
+}
+RESPONSECODE IFDHCreateChannel(DWORD lun, DWORD channel)
+{
+	(void)lun; (void)channel;
+	return IFD_NOT_SUPPORTED; /* Named-device configuration is required. */
+}
+RESPONSECODE IFDHCloseChannel(DWORD lun)
+{
+	RESPONSECODE code = IFD_NO_SUCH_DEVICE;
+	pthread_mutex_lock(&mutex);
+	if (valid(lun)) {
+		code = error_code(close_reader());
+	}
+	pthread_mutex_unlock(&mutex);
+	return code;
+}
+RESPONSECODE IFDHGetCapabilities(DWORD lun, DWORD tag, PDWORD length, PUCHAR value)
+{
+	RESPONSECODE code = IFD_NO_SUCH_DEVICE;
+	const void *data = NULL;
+	size_t size = 0;
+	uint8_t byte = 0;
+	DWORD number = 0;
+	pthread_mutex_lock(&mutex);
+	if (!length) code = IFD_ERROR_TAG;
+	else if (valid(lun)) {
+		switch (tag) {
+		case TAG_IFD_ATR: case SCARD_ATTR_ATR_STRING:
+			data = state.atr; size = powered ? state.atr_length : 0; break;
+		case TAG_IFD_SLOTS_NUMBER: case TAG_IFD_SIMULTANEOUS_ACCESS:
+		case TAG_IFD_THREAD_SAFE: byte = 1; data = &byte; size = 1; break;
+		case TAG_IFD_SLOT_THREAD_SAFE: data = &byte; size = 1; break;
+		case SCARD_ATTR_VENDOR_NAME: data = "SCM Microsystems"; size = sizeof("SCM Microsystems"); break;
+		case SCARD_ATTR_VENDOR_IFD_TYPE: data = "Blade STC Plus"; size = sizeof("Blade STC Plus"); break;
+		case SCARD_ATTR_ASYNC_PROTOCOL_TYPES: number = SCARD_PROTOCOL_T0 | SCARD_PROTOCOL_T1; data = &number; size = sizeof(number); break;
+		case SCARD_ATTR_MAXINPUT: number = BSC_APDU_MAX; data = &number; size = sizeof(number); break;
+		default: break;
+		}
+		if (!data) { *length = 0; code = IFD_ERROR_TAG; }
+		else if (*length < size || (size && !value)) {
+			*length = (DWORD)size; code = IFD_ERROR_INSUFFICIENT_BUFFER;
+		} else {
+			if (size) memcpy(value, data, size);
+			*length = (DWORD)size; code = IFD_SUCCESS;
+		}
+	}
+	pthread_mutex_unlock(&mutex);
+	return code;
+}
+RESPONSECODE IFDHSetCapabilities(DWORD lun, DWORD tag, DWORD length, PUCHAR value)
+{
+	(void)lun; (void)tag; (void)length; (void)value;
+	return IFD_ERROR_SET_FAILURE;
+}
+RESPONSECODE IFDHSetProtocolParameters(DWORD lun, DWORD protocol, UCHAR flags,
+				     UCHAR pts1, UCHAR pts2, UCHAR pts3)
+{
+	RESPONSECODE code;
+	(void)pts2; (void)pts3;
+	pthread_mutex_lock(&mutex);
+	if (!valid(lun)) code = IFD_NO_SUCH_DEVICE;
+	else if (!powered) code = IFD_ICC_NOT_PRESENT;
+	else if (protocol != SCARD_PROTOCOL_T0 && protocol != SCARD_PROTOCOL_T1) code = IFD_PROTOCOL_NOT_SUPPORTED;
+	else if (!(state.atr_info.protocols & protocol)) code = IFD_PROTOCOL_NOT_SUPPORTED;
+	else if (flags & ~IFD_NEGOTIATE_PTS1) code = IFD_ERROR_PTS_FAILURE;
+	else if (protocol==SCARD_PROTOCOL_T1 && flags && pts1!=0x11) code = IFD_ERROR_PTS_FAILURE;
+	else {
+		int rc = bsc_session_set_protocol(reader,&options,protocol == SCARD_PROTOCOL_T1 ? 1 : 0,
+			flags ? pts1 : 0,&state);
+		code = rc ? IFD_ERROR_PTS_FAILURE : IFD_SUCCESS;
+		if (!rc && !supported_profile()) {
+			(void)bsc_session_end(reader,&options,&state); powered=0;
+			code=IFD_PROTOCOL_NOT_SUPPORTED;
+		}
+		if (rc && (state.cleanup_verified || state.cleanup_error)) powered = 0;
+	}
+	pthread_mutex_unlock(&mutex);
+	return code;
+}
+RESPONSECODE IFDHPowerICC(DWORD lun, DWORD action, PUCHAR atr, PDWORD length)
+{
+	RESPONSECODE code = IFD_NO_SUCH_DEVICE;
+	pthread_mutex_lock(&mutex);
+	if (!length) code = IFD_ERROR_POWER_ACTION;
+	else {
+		DWORD capacity = *length;
+		*length = 0;
+		if (valid(lun)) {
+			if (action == IFD_POWER_DOWN) {
+				code = error_code(bsc_session_end(reader,&options,&state));
+				powered = 0;
+				if (atr && capacity) memset(atr,0,capacity < BSC_ATR_MAX ? capacity : BSC_ATR_MAX);
+			} else if (action != IFD_POWER_UP && action != IFD_RESET) code = IFD_NOT_SUPPORTED;
+			else if (!atr || capacity < BSC_ATR_MAX) code = IFD_ERROR_INSUFFICIENT_BUFFER;
+			else {
+				int rc = powered ? (action == IFD_RESET ? bsc_session_reset(reader,&options,&state) : 0)
+					: bsc_session_begin(reader,&options,&state);
+				if (rc) { code = error_code(rc); powered = 0; }
+				else {
+					powered = 1; memcpy(atr,state.atr,state.atr_length);
+					*length = (DWORD)state.atr_length; code = IFD_SUCCESS;
+					if (!supported_profile()) {
+						(void)bsc_session_end(reader,&options,&state); powered=0;
+						*length=0; code=IFD_PROTOCOL_NOT_SUPPORTED;
+					}
+				}
+			}
+		}
+	}
+	pthread_mutex_unlock(&mutex);
+	return code;
+}
+RESPONSECODE IFDHTransmitToICC(DWORD lun, SCARD_IO_HEADER pci, PUCHAR tx,
+			     DWORD tx_length, PUCHAR rx, PDWORD rx_length, PSCARD_IO_HEADER received)
+{
+	RESPONSECODE code = IFD_NO_SUCH_DEVICE;
+	pthread_mutex_lock(&mutex);
+	if (rx_length) {
+		DWORD capacity = *rx_length;
+		*rx_length = 0;
+		if (valid(lun)) {
+			if (!powered) code = IFD_ICC_NOT_PRESENT;
+			else if (pci.Protocol != state.protocol) code = IFD_PROTOCOL_NOT_SUPPORTED; /* IFD protocol index, not PC/SC mask. */
+			else if (!tx || tx_length < 4 || tx_length > BSC_APDU_MAX) code = IFD_NOT_SUPPORTED;
+			else {
+				struct bsc_command command = {tx,tx_length,0};
+				/* Short IFD exchanges expose raw61xx to existing clients.
+				 *Extended APDUs perform the ISO12.2 mapping here. */
+				if (!state.protocol && tx_length > 5 && tx[4] && tx_length == 6U+tx[4]) --command.length;
+				size_t bound;
+				int rc = state.protocol ? bsc_response_bound_t1(&command,&bound) : bsc_response_bound(&command,&bound);
+				if (!rc && !state.protocol && tx_length <= 5) bound = 256;
+				if (!rc && !state.protocol && tx_length > 5 && tx[4]) bound = 256;
+				if (rc) code = error_code(rc);
+				else if (!rx || capacity < bound+2) code = IFD_ERROR_INSUFFICIENT_BUFFER;
+				else {
+					struct bsc_response *response = malloc(sizeof(*response));
+					if (!response) code = IFD_COMMUNICATION_ERROR;
+					else {
+						rc = bsc_session_transmit(reader,&options,&command,response,&state);
+						code = error_code(rc);
+						if (!rc && capacity < response->length+2) code=IFD_ERROR_INSUFFICIENT_BUFFER;
+						else if (!rc) {
+							memcpy(rx,response->bytes,response->length);
+							rx[response->length] = response->sw1; rx[response->length+1] = response->sw2;
+							*rx_length = (DWORD)response->length+2;
+							if (received) *received = (SCARD_IO_HEADER){.Protocol=state.protocol,.Length=sizeof(*received)};
+						} else if (state.cleanup_verified || state.cleanup_error) powered = 0;
+						free(response);
+					}
+				}
+			}
+		}
+	} else code = IFD_COMMUNICATION_ERROR;
+	pthread_mutex_unlock(&mutex);
+	return code;
+}
+RESPONSECODE IFDHICCPresence(DWORD lun)
+{
+	RESPONSECODE code = IFD_NO_SUCH_DEVICE;
+	pthread_mutex_lock(&mutex);
+	if (valid(lun)) {
+		struct bsc_presence presence;
+		int rc = bsc_presence_sample(reader,&presence);
+		if (rc || !presence.present) { powered = 0; memset(state.atr,0,sizeof(state.atr)); state.atr_length = 0; }
+		code = rc ? error_code(rc) : presence.present ? IFD_ICC_PRESENT : IFD_ICC_NOT_PRESENT;
+	}
+	pthread_mutex_unlock(&mutex);
+	return code;
+}
+RESPONSECODE IFDHControl(DWORD lun, DWORD control, PUCHAR tx, DWORD tx_length,
+			PUCHAR rx, DWORD rx_length, LPDWORD returned)
+{
+	(void)lun; (void)control; (void)tx; (void)tx_length; (void)rx; (void)rx_length;
+	if (returned) *returned = 0;
+	return IFD_NOT_SUPPORTED;
+}
