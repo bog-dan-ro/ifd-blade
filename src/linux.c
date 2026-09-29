@@ -124,7 +124,7 @@ int bsc_linux_open(struct bsc_backend *backend, const char *device,
 	if (!backend || !device) return -EINVAL;
 	memset(backend, 0, sizeof(*backend));
 	char discovered[64];
-	if (!strcmp(device,"ali1535")) {
+	if (!strcmp(device,"ali1535") || !strcmp(device,"ali1535:0")) {
 		rc=bsc_linux_find_adapter("/sys/bus/i2c/devices",discovered,sizeof(discovered));
 		if (rc) return rc;
 		device=discovered;

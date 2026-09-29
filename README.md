@@ -42,7 +42,7 @@ No libi2c dependency. The handler needs PC/SC headers for building.
 
 Install the packages and matching debug symbols. `ifd-blade` installs:
 
-- a named reader configuration (`DEVICENAME ali1535`) selecting the unique ALI1535 adapter;
+- a named reader configuration (`DEVICENAME ali1535:0`) selecting the unique ALI1535 adapter;
 - a udev rule giving only that adapter to group `pcscd`, mode0660;
 - module loading for `i2c_ali1535` and `i2c_dev`;
 - a pcscd service drop-in setting SCHED_RR priority5 and restart on failure;

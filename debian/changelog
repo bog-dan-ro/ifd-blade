@@ -1,3 +1,9 @@
+ifd-blade (0.1.2-1) unstable; urgency=medium
+
+  * Use the pcsc-lite logical port syntax ali1535:0 for named discovery.
+
+ -- BogDan Vatra <bogdan@kde.org>  Tue, 29 Sep 2026 12:40:00 +0300
+
 ifd-blade (0.1.1-1) unstable; urgency=medium
 
   * Add finite installed-service crash and card-removal qualification tool.

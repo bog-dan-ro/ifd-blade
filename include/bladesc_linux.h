@@ -3,7 +3,7 @@
 #define BLADESC_LINUX_H
 #include "bladesc.h"
 
-/* Accepts canonical /dev/i2c-N or ali1535 (unique sysfs name discovery);
+/* Accepts canonical /dev/i2c-N or ali1535 / ali1535:0 (unique discovery);
  * checks ALI1535 name, character
  * device identity, flock, SMBus functions, ordinary I2C_SLAVE at 0x20.
  * No scan, register transfer, force selection, or global adapter setting. */
