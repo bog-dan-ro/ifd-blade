@@ -5,10 +5,11 @@ CPPFLAGS += -Iinclude
 CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Werror -fPIC -pthread
 LDLIBS += -pthread
+TRACEOBJ = $(BUILD)/frontend_trace.o
 LIBOBJ = $(BUILD)/core.o $(BUILD)/t1.o $(BUILD)/linux.o
 
 .PHONY: all check clean ifd check-ifd pcsc-probe pcsc-t1-probe pcsc-lifecycle-probe hardware-probes install
-VERSION = 0.1.3
+VERSION = 0.1.4
 PREFIX ?= /usr/local
 LIBDIR ?= $(PREFIX)/lib
 IFDDIR ?= $(LIBDIR)/pcsc/drivers
@@ -38,19 +39,19 @@ $(BUILD)/pcsc_probe: tools/pcsc_probe.c | $(BUILD)
 	$(CC) $(CPPFLAGS) $(PCSC_CPPFLAGS) $(CFLAGS) $(LDFLAGS) $< $(PCSC_LDLIBS) -o $@
 $(BUILD)/ifd.o: src/ifd.c include/bladesc.h include/bladesc_linux.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(PCSC_CPPFLAGS) $(CFLAGS) -c $< -o $@
-$(BUILD)/libbladesc_ifd.so: $(BUILD)/ifd.o $(LIBOBJ)
+$(BUILD)/libbladesc_ifd.so: $(BUILD)/ifd.o $(LIBOBJ) $(TRACEOBJ)
 	$(CC) $(LDFLAGS) -shared $^ $(LDLIBS) -o $@
-$(BUILD)/test_ifd: tests/test_ifd.c tests/card_model.h $(BUILD)/ifd.o $(LIBOBJ)
-	$(CC) $(CPPFLAGS) $(PCSC_CPPFLAGS) $(CFLAGS) $(LDFLAGS) tests/test_ifd.c $(BUILD)/ifd.o $(LIBOBJ) -Wl,--wrap=bsc_linux_open -Wl,--wrap=bsc_linux_close $(LDLIBS) -o $@
-$(BUILD)/test_ifd_t1: tests/test_ifd_t1.c tests/t1_model.h $(BUILD)/ifd.o $(LIBOBJ)
-	$(CC) $(CPPFLAGS) $(PCSC_CPPFLAGS) -Isrc $(CFLAGS) $(LDFLAGS) tests/test_ifd_t1.c $(BUILD)/ifd.o $(LIBOBJ) -Wl,--wrap=bsc_linux_open -Wl,--wrap=bsc_linux_close -Wl,--wrap=sched_getscheduler -Wl,--wrap=sched_getparam $(LDLIBS) -o $@
+$(BUILD)/test_ifd: tests/test_ifd.c tests/card_model.h $(BUILD)/ifd.o $(LIBOBJ) $(TRACEOBJ)
+	$(CC) $(CPPFLAGS) $(PCSC_CPPFLAGS) $(CFLAGS) $(LDFLAGS) tests/test_ifd.c $(BUILD)/ifd.o $(LIBOBJ) $(TRACEOBJ) -Wl,--wrap=bsc_linux_open -Wl,--wrap=bsc_linux_close $(LDLIBS) -o $@
+$(BUILD)/test_ifd_t1: tests/test_ifd_t1.c tests/t1_model.h $(BUILD)/ifd.o $(LIBOBJ) $(TRACEOBJ)
+	$(CC) $(CPPFLAGS) $(PCSC_CPPFLAGS) -Isrc $(CFLAGS) $(LDFLAGS) tests/test_ifd_t1.c $(BUILD)/ifd.o $(LIBOBJ) $(TRACEOBJ) -Wl,--wrap=bsc_linux_open -Wl,--wrap=bsc_linux_close -Wl,--wrap=sched_getscheduler -Wl,--wrap=sched_getparam $(LDLIBS) -o $@
 check-ifd: $(BUILD)/test_ifd $(BUILD)/test_ifd_t1
 	$(BUILD)/test_ifd
 	$(BUILD)/test_ifd_t1
 
 $(BUILD):
 	mkdir -p $@
-$(BUILD)/%.o: src/%.c include/bladesc.h include/bladesc_linux.h src/linux_internal.h src/t1_internal.h | $(BUILD)
+$(BUILD)/%.o: src/%.c include/bladesc.h include/bladesc_linux.h src/linux_internal.h src/t1_internal.h src/frontend_trace.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 $(BUILD)/libbladesc.a: $(LIBOBJ)
 	$(AR) rcs $@ $^
@@ -58,7 +59,7 @@ $(BUILD)/libbladesc.so.0: $(LIBOBJ)
 	$(CC) $(LDFLAGS) -shared -Wl,-soname,libbladesc.so.0 $^ $(LDLIBS) -o $@
 $(BUILD)/libbladesc.so: $(BUILD)/libbladesc.so.0
 	ln -sf libbladesc.so.0 $@
-$(BUILD)/bladesc: $(BUILD)/cli.o $(BUILD)/libbladesc.a
+$(BUILD)/bladesc: $(BUILD)/cli.o $(TRACEOBJ) $(BUILD)/libbladesc.a
 	$(CC) $(LDFLAGS) $^ $(LDLIBS) -o $@
 $(BUILD)/test_core: tests/test_core.c $(BUILD)/core.o $(BUILD)/t1.o include/bladesc.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) tests/test_core.c $(BUILD)/core.o $(BUILD)/t1.o $(LDLIBS) -o $@

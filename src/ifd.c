@@ -2,6 +2,7 @@
 /* PC/SC IFD3 frontend. One named ALI1535 adapter and one contact slot (T=0/T=1). */
 #include "bladesc.h"
 #include "bladesc_linux.h"
+#include "frontend_trace.h"
 #include <ifdhandler.h>
 #include <reader.h>
 #include <errno.h>
@@ -29,13 +30,7 @@ static int supported_profile(void)
 		!sched_getparam(0,&schedule) && schedule.sched_priority>=5 &&
 		state.t1.ta1==0x11 && !state.t1.crc && state.t1.cwi>=5 && state.t1.bwi==4;
 }
-static void trace_bus(void *context, const char *phase, int64_t ms, char operation,
-		      uint8_t reg, uint8_t value, int error)
-{
-	(void)context;
-	fprintf(stderr,"bladesc t=%lldms %s %c physical[%02x]=%02x rc=%d\n",
-		(long long)ms,phase,operation,reg,value,error);
-}
+static struct bsc_trace_buffer trace_buffer;
 
 static RESPONSECODE error_code(int rc)
 {
@@ -65,6 +60,7 @@ static void close_on_exit(void)
 {
 	pthread_mutex_lock(&mutex);
 	if (reader) (void)close_reader();
+	bsc_trace_flush(&trace_buffer,stderr);
 	pthread_mutex_unlock(&mutex);
 }
 
@@ -76,7 +72,9 @@ RESPONSECODE IFDHCreateChannelByName(DWORD lun, LPSTR device)
 	else {
 		options = (struct bsc_options){.protocol=BSC_PROTOCOL_AUTO};
 		const char *tracing = getenv("BLADESC_TRACE");
-		if (tracing && !strcmp(tracing,"1")) options.trace = trace_bus;
+		if (tracing && !strcmp(tracing,"1")) {
+			options.trace=bsc_trace_record; options.trace_context=&trace_buffer;
+		}
 		rc = bsc_linux_open(&bus, device, &linux_info);
 		if (!rc) rc = bsc_reader_create(&reader, &bus);
 		if (!rc) rc = bsc_reader_prepare(reader, &options, &state);
@@ -88,6 +86,7 @@ RESPONSECODE IFDHCreateChannelByName(DWORD lun, LPSTR device)
 			bsc_linux_close(&bus);
 		} else { slot = lun; powered = 0; }
 	}
+	bsc_trace_flush(&trace_buffer,stderr);
 	pthread_mutex_unlock(&mutex);
 	return error_code(rc);
 }
@@ -103,6 +102,7 @@ RESPONSECODE IFDHCloseChannel(DWORD lun)
 	if (valid(lun)) {
 		code = error_code(close_reader());
 	}
+	bsc_trace_flush(&trace_buffer,stderr);
 	pthread_mutex_unlock(&mutex);
 	return code;
 }
@@ -136,6 +136,7 @@ RESPONSECODE IFDHGetCapabilities(DWORD lun, DWORD tag, PDWORD length, PUCHAR val
 			*length = (DWORD)size; code = IFD_SUCCESS;
 		}
 	}
+	bsc_trace_flush(&trace_buffer,stderr);
 	pthread_mutex_unlock(&mutex);
 	return code;
 }
@@ -166,6 +167,7 @@ RESPONSECODE IFDHSetProtocolParameters(DWORD lun, DWORD protocol, UCHAR flags,
 		}
 		if (rc && (state.cleanup_verified || state.cleanup_error)) powered = 0;
 	}
+	bsc_trace_flush(&trace_buffer,stderr);
 	pthread_mutex_unlock(&mutex);
 	return code;
 }
@@ -199,6 +201,7 @@ RESPONSECODE IFDHPowerICC(DWORD lun, DWORD action, PUCHAR atr, PDWORD length)
 			}
 		}
 	}
+	bsc_trace_flush(&trace_buffer,stderr);
 	pthread_mutex_unlock(&mutex);
 	return code;
 }
@@ -247,6 +250,7 @@ RESPONSECODE IFDHTransmitToICC(DWORD lun, SCARD_IO_HEADER pci, PUCHAR tx,
 			}
 		}
 	} else code = IFD_COMMUNICATION_ERROR;
+	bsc_trace_flush(&trace_buffer,stderr);
 	pthread_mutex_unlock(&mutex);
 	return code;
 }
@@ -260,6 +264,7 @@ RESPONSECODE IFDHICCPresence(DWORD lun)
 		if (rc || !presence.present) { powered = 0; memset(state.atr,0,sizeof(state.atr)); state.atr_length = 0; }
 		code = rc ? error_code(rc) : presence.present ? IFD_ICC_PRESENT : IFD_ICC_NOT_PRESENT;
 	}
+	bsc_trace_flush(&trace_buffer,stderr);
 	pthread_mutex_unlock(&mutex);
 	return code;
 }

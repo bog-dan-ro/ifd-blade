@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "bladesc_linux.h"
+#include "frontend_trace.h"
 #include <dirent.h>
 #include <errno.h>
 #include <signal.h>
@@ -14,7 +15,7 @@ static int cancelled(void *unused) { (void)unused; return interrupted != 0; }
 
 static void usage(FILE *out)
 {
-	fputs("Blade smartcard bring-up\n"
+	fputs("Blade STC Plus smartcard\n"
 	      "  bladesc adapters\n"
 	      "  bladesc decode HEX_ATR\n"
 	      "  bladesc info --device /dev/i2c-N\n"
@@ -24,7 +25,7 @@ static void usage(FILE *out)
 	      "  bladesc select-probe --device /dev/i2c-N [--timeout-ms 1..600000]\n\n"
 	      "  bladesc apdu --device /dev/i2c-N [--timeout-ms N]\n"
 	      "      [--protocol t0|t1] [--ifsd N] [--get-response] [--correct-le]\n"
-	      "      HEX_APDU [HEX_APDU ...]\n\n"
+	      "      [--trace] HEX_APDU [HEX_APDU ...]\n\n"
 	      "adapters/decode are offline. info queries adapter capabilities only.\n"
 	      "presence reads active STC Plus status/contact registers (may clear a latch).\n"
 	      "atr configures the reader, activates once, collects ATR, then powers off.\n"
@@ -127,20 +128,14 @@ static int decode(const char *text)
 	       info.has_tck ? "valid" : "not required", info.historical_length);
 	return 0;
 }
-static void print_trace(void *unused, const char *phase, int64_t ms,
-			char operation, uint8_t reg, uint8_t value, int error)
-{
-	(void)unused;
-	printf("t=%lldms %-13s %c physical[%02x]=%02x rc=%d\n",
-	       (long long)ms, phase, operation, reg, value, error);
-}
 
 int main(int argc, char **argv)
 {
 	struct bsc_backend backend = {0};
 	struct bsc_linux_info info;
 	struct bsc_reader *reader = NULL;
-	struct bsc_options options = {.trace = print_trace, .cancelled = cancelled};
+	static struct bsc_trace_buffer trace_buffer;
+	struct bsc_options options = {.cancelled = cancelled};
 	struct sigaction action = {.sa_handler = on_signal};
 	const char *device = NULL, *command;
 	static uint8_t apdus[BSC_COMMAND_MAX][BSC_APDU_MAX];
@@ -166,7 +161,9 @@ int main(int argc, char **argv)
 	}
 	for (int i = 2; i < argc; ++i) {
 		if (!strcmp(argv[i], "--device") && i + 1 < argc && !device) device = argv[++i];
-		else if (!strcmp(argv[i], "--timeout-ms") && i + 1 < argc &&
+		else if (!strcmp(argv[i], "--trace") && !options.trace) {
+			options.trace=bsc_trace_record; options.trace_context=&trace_buffer;
+		} else if (!strcmp(argv[i], "--timeout-ms") && i + 1 < argc &&
 			 (!strcmp(command, "atr") || !strcmp(command, "select-probe") || !strcmp(command, "apdu")) && !options.receive_timeout_ms) {
 			char *end;
 			unsigned long timeout;
@@ -214,8 +211,8 @@ int main(int argc, char **argv)
 	    sigaction(SIGQUIT, &action, NULL)) { perror("signals"); return 1; }
 	rc = bsc_linux_open(&backend, device, &info);
 	if (rc) { fprintf(stderr, "adapter: %s\n", strerror(-rc)); return 1; }
-	printf("device=%s adapter=%s slave=0x20 functions=0x%lx\n",
-	       info.device, info.adapter, info.functions);
+	printf("device=%s adapter=%s slave=0x20 functions=0x%lx reader_fast_poll=%d\n",
+	       info.device, info.adapter, info.functions, info.reader_fast_poll);
 	rc = bsc_reader_create(&reader, &backend);
 	if (rc) goto out;
 	if (!strcmp(command, "presence")) {
@@ -275,5 +272,6 @@ out:
 	if (rc) fprintf(stderr, "%s: %s (%d)\n", command, strerror(-rc), rc);
 	bsc_reader_destroy(reader);
 	bsc_linux_close(&backend);
+	bsc_trace_flush(&trace_buffer,stderr);
 	return rc ? 1 : 0;
 }

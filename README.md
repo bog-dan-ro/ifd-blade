@@ -102,6 +102,11 @@ Public interfaces: [bladesc.h](include/bladesc.h),
 The CLI statically links the core; the public shared library has SONAME0.
 The private IFD library embeds the same core and does not depend on the public
 library package. No arbitrary raw-register PC/SC controls are exposed.
+`bladesc --trace` (after the command name) and daemon `BLADESC_TRACE=1` enable
+bounded diagnostics. Events are buffered during each reader operation and
+printed afterward, so output backpressure cannot delay bytes inside a T=1 frame.
+The trace holds4096 events per operation and reports truncation explicitly.
+Trace output can delay return to a client after the operation completes.
 
 ## Evidence
 

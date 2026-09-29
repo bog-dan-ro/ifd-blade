@@ -1,3 +1,11 @@
+ifd-blade (0.1.4-1) unstable; urgency=medium
+
+  * Buffer frontend traces until protocol operations finish; prevent stdio
+    backpressure from violating the T=1 character wait time.
+  * Make CLI bus tracing optional and expose polling availability in info.
+
+ -- BogDan Vatra <bogdan@kde.org>  Tue, 29 Sep 2026 13:00:00 +0300
+
 ifd-blade (0.1.3-1) unstable; urgency=medium
 
   * Recheck the calling worker scheduling profile before each transmission.
