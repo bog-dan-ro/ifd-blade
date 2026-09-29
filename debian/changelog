@@ -1,3 +1,13 @@
+ifd-blade (0.1.4-3) unstable; urgency=medium
+
+  * Own /etc/modules-load.d/blade-smartcard.conf as a normal conffile.
+  * Manage polling configuration and administrator changes through ucf,
+    selecting safe defaults for patched and stock kernel modules.
+  * Preserve polling edits on removal and restore them on reinstall;
+    unregister generated configuration on purge.
+
+ -- BogDan Vatra <bogdan@kde.org>  Tue, 29 Sep 2026 13:30:00 +0300
+
 ifd-blade (0.1.4-2) unstable; urgency=medium
 
   * Load missing reader modules during installation without reloading owners.

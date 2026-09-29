@@ -8,7 +8,7 @@ Rules-Requires-Root: no
 
 Package: ifd-blade
 Architecture: linux-any
-Depends: ${shlibs:Depends}, ${misc:Depends}, pcscd, udev, kmod
+Depends: ${shlibs:Depends}, ${misc:Depends}, pcscd, udev, kmod, ucf
 Suggests: pcsc-tools, bladesc
 Description: PC/SC handler for the Sun Blade STC Plus reader
  IFD3 contact smartcard handler for the STC Plus reader attached to the

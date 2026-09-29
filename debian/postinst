@@ -5,6 +5,10 @@ if [ "$1" = configure ]; then
     if [ ! -e /etc/reader.conf.d/ifd-blade ] && [ -f /etc/reader.conf.d/.ifd-blade.disabled ]; then
         mv /etc/reader.conf.d/.ifd-blade.disabled /etc/reader.conf.d/ifd-blade
     fi
+    # Generated configuration is registered to this package through ucf.
+    if [ ! -e /etc/modprobe.d/ifd-blade-polling.conf ] && [ -f /var/lib/ifd-blade/polling.conf.disabled ]; then
+        mv /var/lib/ifd-blade/polling.conf.disabled /etc/modprobe.d/ifd-blade-polling.conf
+    fi
     /usr/libexec/ifd-blade/configure-kernel
     if [ -d /run/udev ]; then
         # Load missing modules; never reload an adapter already in use.

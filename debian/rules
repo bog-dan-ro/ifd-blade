@@ -20,8 +20,10 @@ override_dh_auto_install:
 	install -Dm644 debian/reader.conf debian/tmp/etc/reader.conf.d/ifd-blade
 	install -Dm644 debian/70-ifd-blade.rules debian/tmp/usr/lib/udev/rules.d/70-ifd-blade.rules
 	install -Dm644 debian/pcscd.conf debian/tmp/usr/lib/systemd/system/pcscd.service.d/ifd-blade.conf
-	install -Dm644 debian/modules-load.conf debian/tmp/usr/lib/modules-load.d/ifd-blade.conf
+	install -Dm644 debian/modules-load.conf debian/tmp/etc/modules-load.d/blade-smartcard.conf
 	install -Dm755 debian/configure-kernel debian/tmp/usr/libexec/ifd-blade/configure-kernel
+	install -Dm644 debian/polling-enabled.conf debian/tmp/usr/share/ifd-blade/polling-enabled.conf
+	install -Dm644 debian/polling-stock.conf debian/tmp/usr/share/ifd-blade/polling-stock.conf
 
 override_dh_auto_clean:
 	rm -rf build-package build-native

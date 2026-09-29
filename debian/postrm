@@ -9,7 +9,22 @@ if [ "$1" = remove ] || [ "$1" = purge ]; then
     if [ "$1" = purge ]; then
         rm -f /etc/reader.conf.d/.ifd-blade.disabled
     fi
-    rm -f /etc/modprobe.d/ifd-blade-polling.conf
+    if [ "$1" = remove ] && [ -f /etc/modprobe.d/ifd-blade-polling.conf ]; then
+        # Disable module options while removed, preserving local edits.
+        install -d /var/lib/ifd-blade
+        mv /etc/modprobe.d/ifd-blade-polling.conf /var/lib/ifd-blade/polling.conf.disabled
+    fi
+    if [ "$1" = purge ]; then
+        rm -f /etc/modprobe.d/ifd-blade-polling.conf /var/lib/ifd-blade/polling.conf.disabled
+        rm -f /etc/modprobe.d/ifd-blade-polling.conf.ucf-old /etc/modprobe.d/ifd-blade-polling.conf.ucf-new /etc/modprobe.d/ifd-blade-polling.conf.ucf-dist
+        if command -v ucf >/dev/null 2>&1; then
+            ucf --purge /etc/modprobe.d/ifd-blade-polling.conf
+        fi
+        if command -v ucfr >/dev/null 2>&1; then
+            ucfr --purge ifd-blade /etc/modprobe.d/ifd-blade-polling.conf
+        fi
+        rmdir /var/lib/ifd-blade 2>/dev/null || true
+    fi
     if [ -d /run/udev ]; then
         udevadm control --reload-rules
         udevadm trigger --action=change --subsystem-match=i2c-dev --attr-match='name=SMBus ALI1535 adapter*'
