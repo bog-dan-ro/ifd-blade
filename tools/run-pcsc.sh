@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # Foreground named-reader test; leaves system service/configuration untouched.
 set -eu
 if [ "$#" -ne 3 ]; then
@@ -36,6 +37,10 @@ if [ "${BLADESC_PCSC_TEST_NO_POLKIT:-0}" = 1 ]; then
 	[ "$EUID" = 0 ] || exit 1
 	test_options=(--disable-polkit)
 fi
-"$daemon" --foreground --debug "${test_options[@]}" --config "$config" &
+schedule=()
+if [ "${BLADESC_PCSC_RR:-0}" = 1 ]; then
+	schedule=(chrt -r 5)
+fi
+"${schedule[@]}" "$daemon" --foreground --debug "${test_options[@]}" --config "$config" &
 daemon_pid=$!
 wait "$daemon_pid"

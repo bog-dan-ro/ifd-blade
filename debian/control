@@ -2,7 +2,7 @@ Source: ifd-blade
 Section: misc
 Priority: optional
 Maintainer: BogDan Vatra <bogdan@kde.org>
-Build-Depends: debhelper-compat (= 13), libpcsclite-dev, python3:native
+Build-Depends: debhelper-compat (= 13), libpcsclite-dev, python3:native, gcc:native, binutils:native
 Standards-Version: 4.7.2
 Rules-Requires-Root: no
 
