@@ -25,9 +25,16 @@ PIN attempts or application writes. Other cards must be qualified independently.
 ```sh
 make all ifd check check-ifd
 make install PREFIX=/usr DESTDIR=/tmp/ifd-blade-stage
-# From packages/debian, with this repo clean on branch debian:
-BLADE_SBUILD_BUILD_ARCH=amd64 ./build-from-git.sh ../../ifd-blade --profiles=cross
+# From the workspace, with this repo clean on branch debian:
+./ifd-blade/debian/build-sparc64.sh
 ```
+
+The wrapper selects an amd64 build chroot and sparc64 host, imports the installed
+Debian Ports public keyring, declares the available C cross compiler instead of
+the missing crossbuild-essential-sparc64 metapackage, and enables offline native
+checks (sbuild otherwise defaults to nocheck). It requires host sbuild, gpg and
+debian-ports-archive-keyring. The shared script retains its existing QEMU default
+for other projects.
 
 The source is a standalone git repository with Debian packaging on branch `debian`.
 Use `--profiles=cross` to remove sbuild’s default `nocheck` cross profile.

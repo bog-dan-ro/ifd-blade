@@ -83,6 +83,12 @@ int main(void)
   assert(IFDHPowerICC(lun,IFD_POWER_UP,atr,&length)==IFD_PROTOCOL_NOT_SUPPORTED && !length && !model.active);
   assert(IFDHCloseChannel(lun)==IFD_SUCCESS);
  }
+ fast=1; policy=SCHED_RR; priority=5;
+ assert(IFDHCreateChannelByName(lun,"fake-ali1535")==IFD_SUCCESS);
+ length=sizeof(atr); assert(IFDHPowerICC(lun,IFD_POWER_UP,atr,&length)==IFD_SUCCESS);
+ policy=SCHED_OTHER; length=sizeof(rx);
+ assert(IFDHTransmitToICC(lun,pci,apdu,sizeof(apdu),rx,&length,&received)==IFD_PROTOCOL_NOT_SUPPORTED && !model.active && model.index==0);
+ assert(IFDHCloseChannel(lun)==IFD_SUCCESS);
  puts("PASS: IFD T1 capability/mask/index, protocol PPS, whole case4, raw61xx, capacity preflight and over-response safety, persistent sequence, warm reset/off");
 	return 0;
 }

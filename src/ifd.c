@@ -212,7 +212,10 @@ RESPONSECODE IFDHTransmitToICC(DWORD lun, SCARD_IO_HEADER pci, PUCHAR tx,
 		*rx_length = 0;
 		if (valid(lun)) {
 			if (!powered) code = IFD_ICC_NOT_PRESENT;
-			else if (pci.Protocol != state.protocol) code = IFD_PROTOCOL_NOT_SUPPORTED; /* IFD protocol index, not PC/SC mask. */
+			else if (!supported_profile()) {
+				(void)bsc_session_end(reader,&options,&state); powered=0;
+				code=IFD_PROTOCOL_NOT_SUPPORTED;
+			} else if (pci.Protocol != state.protocol) code = IFD_PROTOCOL_NOT_SUPPORTED; /* IFD protocol index, not PC/SC mask. */
 			else if (!tx || tx_length < 4 || tx_length > BSC_APDU_MAX) code = IFD_NOT_SUPPORTED;
 			else {
 				struct bsc_command command = {tx,tx_length,0};

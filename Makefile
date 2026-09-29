@@ -8,7 +8,7 @@ LDLIBS += -pthread
 LIBOBJ = $(BUILD)/core.o $(BUILD)/t1.o $(BUILD)/linux.o
 
 .PHONY: all check clean ifd check-ifd pcsc-probe pcsc-t1-probe pcsc-lifecycle-probe hardware-probes install
-VERSION = 0.1.2
+VERSION = 0.1.3
 PREFIX ?= /usr/local
 LIBDIR ?= $(PREFIX)/lib
 IFDDIR ?= $(LIBDIR)/pcsc/drivers
