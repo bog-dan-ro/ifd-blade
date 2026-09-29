@@ -1,6 +1,14 @@
 #!/bin/sh
 set -e
 if [ "$1" = remove ] || [ "$1" = purge ]; then
+    # pcscd rejects an active conffile referring to a removed shared library.
+    # Preserve administrator changes in a hidden file, which pcscd skips.
+    if [ "$1" = remove ] && [ -f /etc/reader.conf.d/ifd-blade ]; then
+        mv /etc/reader.conf.d/ifd-blade /etc/reader.conf.d/.ifd-blade.disabled
+    fi
+    if [ "$1" = purge ]; then
+        rm -f /etc/reader.conf.d/.ifd-blade.disabled
+    fi
     rm -f /etc/modprobe.d/ifd-blade-polling.conf
     if [ -d /run/udev ]; then
         udevadm control --reload-rules

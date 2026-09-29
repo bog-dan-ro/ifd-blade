@@ -1,8 +1,15 @@
 #!/bin/sh
 set -e
 if [ "$1" = configure ]; then
+    # Restore the reader config preserved when the handler was removed.
+    if [ ! -e /etc/reader.conf.d/ifd-blade ] && [ -f /etc/reader.conf.d/.ifd-blade.disabled ]; then
+        mv /etc/reader.conf.d/.ifd-blade.disabled /etc/reader.conf.d/ifd-blade
+    fi
     /usr/libexec/ifd-blade/configure-kernel
     if [ -d /run/udev ]; then
+        # Load missing modules; never reload an adapter already in use.
+        modprobe i2c_dev || true
+        modprobe i2c_ali1535 || true
         udevadm control --reload-rules
         udevadm trigger --action=change --subsystem-match=i2c-dev --attr-match='name=SMBus ALI1535 adapter*'
         udevadm settle

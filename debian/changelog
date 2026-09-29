@@ -1,3 +1,11 @@
+ifd-blade (0.1.4-2) unstable; urgency=medium
+
+  * Load missing reader modules during installation without reloading owners.
+  * Disable and preserve the reader conffile on removal so pcscd can serve
+    other readers; restore it on reinstall and delete the backup on purge.
+
+ -- BogDan Vatra <bogdan@kde.org>  Tue, 29 Sep 2026 13:10:00 +0300
+
 ifd-blade (0.1.4-1) unstable; urgency=medium
 
   * Buffer frontend traces until protocol operations finish; prevent stdio
