@@ -9,8 +9,7 @@ trap 'rm -rf "$keydir"' EXIT HUP INT TERM
 gpg --batch --no-default-keyring --keyring /usr/share/keyrings/debian-ports-archive-keyring.pgp \
     --armor --export > "$keydir/ports.asc"
 [ -s "$keydir/ports.asc" ]
-SBUILD_CONFIG="$here/sbuild-cross.conf" BLADE_SBUILD_BUILD_ARCH=amd64 \
+DEB_BUILD_OPTIONS=parallel=40 SBUILD_CONFIG="$here/sbuild-cross.conf" BLADE_SBUILD_BUILD_ARCH=amd64 \
     "$workspace/packages/debian/build-from-git.sh" "$project" --profiles=cross \
-    --build-env-var=DEB_BUILD_OPTIONS=parallel=40 \
     '--extra-repository=deb [arch=sparc64] http://ftp.ports.debian.org/debian-ports unstable main' \
     --extra-repository-key="$keydir/ports.asc" "$@"
