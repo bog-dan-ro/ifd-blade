@@ -19,12 +19,13 @@
 #define FIFO 0x16
 #define FIFO_CONFIG 0x14
 #define IRQ_CONTROL 0x11
+#define T1_WTX_COMMAND_LIMIT_MS 60000
 
 struct run {
 	struct bsc_reader *reader;
 	struct bsc_options options;
 	struct bsc_result *result;
-	int64_t start, deadline;
+	int64_t start, deadline, t1_wtx_limit;
 	const char *phase;
 	uint8_t saved_irq;
 	int fifo_dirty, irq_dirty, transport_cleanup_error;
@@ -996,7 +997,8 @@ static int t1_receive(void *context, uint8_t *frame, size_t *length, unsigned in
 	uint64_t cycles=(uint64_t)run->result->t1.bwt*mult;
 	if (!mult || cycles > UINT32_MAX) return -EOVERFLOW;
 	run->phase="t1-bwt";
-	/* WTX extends this block's waiting time, never the whole-command gate. */
+	/* The protocol layer grants separate, bounded command time after a
+	 * validated WTX; this register still sets only the next block's BWT. */
 	int rc=0;
 	for (unsigned int i=0; !rc && i<4; ++i)
 		rc=write_check(run,(uint8_t)(11+i),(uint8_t)(cycles >> (24-i*8)));
@@ -1036,9 +1038,23 @@ static int t1_receive(void *context, uint8_t *frame, size_t *length, unsigned in
 	*length=received;
 	return bad ? -EBADMSG : 0;
 }
+static int t1_wtx(void *context, unsigned int mult)
+{
+	struct run *run=context;
+	/* A validated card request earns one extended BWT of command time. The
+	 * cap bounds repeated WTX requests and applies to all backend I/O. */
+	uint64_t cycles=(uint64_t)run->result->t1.bwt*mult;
+	int64_t credit=(int64_t)((cycles+3579)/3580);
+	if (!credit) return -EINVAL;
+	if (run->deadline >= run->t1_wtx_limit) return 0;
+	if (credit > run->t1_wtx_limit-run->deadline)
+		run->deadline=run->t1_wtx_limit;
+	else run->deadline+=credit;
+	return 0;
+}
 static struct bsc_t1_link t1_link(struct run *run)
 {
-	return (struct bsc_t1_link){run,t1_send,t1_receive,t1_quiet};
+	return (struct bsc_t1_link){run,t1_send,t1_receive,t1_quiet,t1_wtx};
 }
 static void t1_diagnostics(struct run *run)
 {
@@ -1053,6 +1069,8 @@ static int exchange_t1(struct run *run, const struct bsc_command *command, struc
 	int64_t now=run->reader->bus.now_ms(run->reader->bus.context);
 	if (now < 0) return response->error=(int)now;
 	run->deadline=now+run->options.receive_timeout_ms;
+	run->t1_wtx_limit=now+(run->options.receive_timeout_ms > T1_WTX_COMMAND_LIMIT_MS ?
+		run->options.receive_timeout_ms : T1_WTX_COMMAND_LIMIT_MS);
 	unsigned int tx=run->result->tx_bytes;
 	if (run->result->t1.default_protocol != 1 && !run->pps_done) rc=negotiate_pps(run,0);
 	struct bsc_t1_link link=t1_link(run);

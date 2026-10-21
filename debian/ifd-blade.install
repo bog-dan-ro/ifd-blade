@@ -1,6 +1,7 @@
 usr/lib/*/pcsc/drivers/libifd-blade.so
 etc/reader.conf.d/ifd-blade
 usr/lib/udev/rules.d/70-ifd-blade.rules
+usr/share/polkit-1/rules.d/49-ifd-blade.rules
 usr/lib/systemd/system/pcscd.service.d/ifd-blade.conf
 etc/modules-load.d/blade-smartcard.conf
 usr/libexec/ifd-blade/configure-kernel

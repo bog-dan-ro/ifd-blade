@@ -70,7 +70,9 @@ struct bsc_reader;
 typedef void (*bsc_trace_fn)(void *context, const char *phase, int64_t time_ms,
 			     char operation, uint8_t reg, uint8_t value, int error);
 struct bsc_options {
-	unsigned int receive_timeout_ms; /* 1..600000; zero selects 5000. */
+	/* 1..600000; zero selects 5000. A validated T=1 S(WTX) extends the
+	 * current APDU deadline by its BWT credit, capped at max(this, 60000ms). */
+	unsigned int receive_timeout_ms;
 	int (*cancelled)(void *context); /* Optional; cleanup bypasses this gate. */
 	void *cancel_context;
 	bsc_trace_fn trace;

@@ -8,8 +8,8 @@ LDLIBS += -pthread
 TRACEOBJ = $(BUILD)/frontend_trace.o
 LIBOBJ = $(BUILD)/core.o $(BUILD)/t1.o $(BUILD)/linux.o
 
-.PHONY: all check clean ifd check-ifd pcsc-probe pcsc-t1-probe pcsc-lifecycle-probe hardware-probes install
-VERSION = 0.1.5
+.PHONY: all check clean ifd check-ifd pcsc-probe pcsc-t1-probe pcsc-lifecycle-probe pcsc-jcalgtest-rsa-probe hardware-probes install
+VERSION = 0.1.6
 PREFIX ?= /usr/local
 LIBDIR ?= $(PREFIX)/lib
 IFDDIR ?= $(LIBDIR)/pcsc/drivers
@@ -28,10 +28,13 @@ PCSC_LDLIBS ?= -lpcsclite
 pcsc-probe: $(BUILD)/pcsc_probe
 pcsc-t1-probe: $(BUILD)/pcsc_t1_probe
 pcsc-lifecycle-probe: $(BUILD)/pcsc_lifecycle_probe
+pcsc-jcalgtest-rsa-probe: $(BUILD)/pcsc_jcalgtest_rsa_probe
 hardware-probes: $(BUILD)/t1_probe $(BUILD)/reader_timing $(BUILD)/reader_snapshot
 $(BUILD)/t1_probe $(BUILD)/reader_timing $(BUILD)/reader_snapshot: $(BUILD)/%: tools/%.c $(BUILD)/libbladesc.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $< $(BUILD)/libbladesc.a $(LDLIBS) -o $@
 $(BUILD)/pcsc_lifecycle_probe: tools/pcsc_lifecycle_probe.c | $(BUILD)
+	$(CC) $(CPPFLAGS) $(PCSC_CPPFLAGS) $(CFLAGS) $(LDFLAGS) $< $(PCSC_LDLIBS) -o $@
+$(BUILD)/pcsc_jcalgtest_rsa_probe: tools/pcsc_jcalgtest_rsa_probe.c | $(BUILD)
 	$(CC) $(CPPFLAGS) $(PCSC_CPPFLAGS) $(CFLAGS) $(LDFLAGS) $< $(PCSC_LDLIBS) -o $@
 $(BUILD)/pcsc_t1_probe: tools/pcsc_t1_probe.c | $(BUILD)
 	$(CC) $(CPPFLAGS) $(PCSC_CPPFLAGS) $(CFLAGS) $(LDFLAGS) $< $(PCSC_LDLIBS) -o $@

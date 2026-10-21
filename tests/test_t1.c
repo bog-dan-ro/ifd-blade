@@ -8,7 +8,7 @@ static struct bsc_command command={apdu,sizeof(apdu),0};
 static struct bsc_response response;
 static struct t1_model model;
 static struct bsc_t1_state state;
-static struct bsc_t1_link link={&model,t1_peer_send,t1_peer_receive,t1_peer_quiet};
+static struct bsc_t1_link link={&model,t1_peer_send,t1_peer_receive,t1_peer_quiet,NULL};
 static void init(int crc, int ifsc)
 {
 	t1_model_init(&model); model.crc=crc;
@@ -163,7 +163,7 @@ static void maximum(void)
 	for (int crc=0; crc<=1; ++crc) for (unsigned int ifsd=1; ifsd<=254; ifsd+=253) {
 		init(crc,1); state.ifsd=(uint8_t)ifsd;
 		struct large_peer peer={.command=data,.length=BSC_APDU_MAX,.crc=crc,.ifsd=ifsd};
-		struct bsc_t1_link l={&peer,large_send,large_receive,t1_peer_quiet};
+		struct bsc_t1_link l={&peer,large_send,large_receive,t1_peer_quiet,NULL};
 		assert(!bsc_t1_exchange(&state,&l,&c,&response));
 		assert(peer.sent==BSC_APDU_MAX && response.length==BSC_RESPONSE_MAX && response.sw1==0x90 && !response.sw2);
 		for (size_t i=0; i<response.length; ++i) assert(response.bytes[i]==(uint8_t)i);
@@ -302,6 +302,67 @@ static void cleanup_faults(void)
 	}
 	printf("PASS: all%d cleanup-boundary failures, explicit end retry, all14 timer bytes and UART configuration restoration\n",cleanup_count);
 }
+static void wtx_deadlines(void)
+{
+	struct bsc_options options={.protocol=1,.receive_timeout_ms=5000};
+	struct bsc_result result;
+	uint8_t one=1;
+	init(0,32);
+	for (unsigned int i=0; i<4; ++i) {
+		struct t1_step *step=t1_add(&model,i ? 0xe3 : 0,
+			i ? &one : apdu,i ? 1 : sizeof(apdu),0xc3,&one,1);
+		step->response_delay_ms=1200;
+	}
+	struct t1_step *step=t1_add(&model,0xe3,&one,1,0,sw,2);
+	step->response_delay_ms=1200;
+	struct bsc_reader *reader=t1_reader(&model);
+	assert(!bsc_session_begin(reader,&options,&result));
+	int64_t start=model.ms;
+	assert(!bsc_session_transmit(reader,&options,&command,&response,&result));
+	assert(model.ms-start > 5000 && model.index==model.count);
+	assert(result.t1_wtx==4 && result.status_valid && response.sw1==0x90);
+	assert(!bsc_session_end(reader,&options,&result));
+	bsc_reader_destroy(reader);
+
+	/* One WTX grants one BWT, not the entire 60-second allowance. */
+	options.receive_timeout_ms=1000;
+	init(0,32);
+	step=t1_add(&model,0,apdu,sizeof(apdu),0xc3,&one,1);
+	step->response_delay_ms=100;
+	step=t1_add(&model,0xe3,&one,1,0,sw,2);
+	step->rn=0;
+	step=t1_add(&model,0x80,NULL,0,0,sw,2);
+	step->rn=0;
+	reader=t1_reader(&model);
+	assert(!bsc_session_begin(reader,&options,&result));
+	start=model.ms;
+	assert(bsc_session_transmit(reader,&options,&command,&response,&result)==-ETIMEDOUT);
+	assert(model.ms-start >= 2500 && model.ms-start < 2700);
+	assert(result.t1_wtx==1 && model.index==model.count);
+	assert(result.cleanup_verified && !model.active && model.releases==1);
+	assert(!bsc_session_end(reader,&options,&result));
+	bsc_reader_destroy(reader);
+	options.receive_timeout_ms=5000;
+
+	/* A continuous stream of valid WTX requests cannot keep a command alive
+	 * past the 60-second cap or cause the application I block to be replayed. */
+	init(0,32);
+	for (unsigned int i=0; i<60; ++i) {
+		step=t1_add(&model,i ? 0xe3 : 0,i ? &one : apdu,
+			i ? 1 : sizeof(apdu),0xc3,&one,1);
+		step->response_delay_ms=1200;
+	}
+	reader=t1_reader(&model);
+	assert(!bsc_session_begin(reader,&options,&result));
+	start=model.ms;
+	assert(bsc_session_transmit(reader,&options,&command,&response,&result)==-ETIMEDOUT);
+	assert(model.ms-start >= 60000 && model.ms-start < 60100);
+	assert(result.t1_wtx > 30 && model.index < model.count);
+	assert(result.cleanup_verified && !model.active && model.releases==1);
+	assert(!bsc_session_end(reader,&options,&result));
+	bsc_reader_destroy(reader);
+	puts("PASS: valid WTX extends a slow command by one BWT, repeated WTX capped at60s, no APDU replay and verified shutdown");
+}
 static void transmit_wait(void)
 {
 	struct bsc_options options={.protocol=1};
@@ -318,6 +379,6 @@ static void transmit_wait(void)
 }
 int main(void)
 {
-	checksum(); parameters(); blocks(); maximum(); registers(); sessions(); cleanup_faults(); transmit_wait();
+	checksum(); parameters(); blocks(); maximum(); registers(); sessions(); wtx_deadlines(); cleanup_faults(); transmit_wait();
 	return 0;
 }

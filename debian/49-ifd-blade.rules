@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Allow members of the pcscd group to use the PC/SC service and its cards.
+// The reader's i2c-dev node is already restricted to this group by udev.
+polkit.addRule(function(action, subject) {
+    if ((action.id == "org.debian.pcsc-lite.access_pcsc" ||
+         action.id == "org.debian.pcsc-lite.access_card") &&
+        subject.isInGroup("pcscd")) {
+        return polkit.Result.YES;
+    }
+});

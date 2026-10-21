@@ -164,6 +164,10 @@ int bsc_t1_exchange(struct bsc_t1_state *s, const struct bsc_t1_link *l,
 			s->ifsc = rx[3]; s->started = 1; failures = 0;
 			tn = bsc_t1_encode(tx,s->crc,0xe1,rx+3,1); continue;
 		} else if (!rc && pcb == 0xc3 && rx[3]) {
+			if (l->wtx) {
+				rc = l->wtx(l->context, rx[3]);
+				if (rc) return rc;
+			}
 			multiplier = rx[3]; ++s->wtx; s->started = 1; failures = 0;
 			tn = bsc_t1_encode(tx,s->crc,0xe3,rx+3,1); continue;
 		} else if (!rc && pcb == 0xc2) {

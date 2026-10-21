@@ -11,6 +11,7 @@ struct t1_step {
 	size_t tn, rn;
 	int error;
 	unsigned int multiplier;
+	unsigned int response_delay_ms;
 };
 struct t1_model {
 	struct t1_step steps[128];
@@ -21,6 +22,7 @@ struct t1_model {
 	int tx_busy_samples, tx_busy_left, tx_sleeps;
 	int64_t tx_last_ms, tx_max_gap;
 	int64_t ms;
+	int64_t queue_ready_at_ms;
 };
 static inline void t1_model_init(struct t1_model *m)
 {
@@ -73,10 +75,12 @@ static inline int t1_read(void *context, uint8_t reg, uint8_t *v)
 	if (reg == 0x12) {
 		int ready=m->active && !m->regs[0x14];
 		if (ready && m->tx_busy_left) { --m->tx_busy_left; ready=0; }
-		*v=(uint8_t)((ready ? 8 : 0) | (m->regs[0x14] && m->queue_i < m->queue_n ? 0x10 : 0));
+		*v=(uint8_t)((ready ? 8 : 0) | (m->regs[0x14] && m->queue_i < m->queue_n &&
+			m->ms >= m->queue_ready_at_ms ? 0x10 : 0));
 	}
 	else if (reg == 0x17) *v=3;
-	else if (reg == 0x16) { *v=m->queue_i < m->queue_n ? m->queue[m->queue_i++] : 0xff; }
+	else if (reg == 0x16) { *v=m->queue_i < m->queue_n && m->ms >= m->queue_ready_at_ms ?
+		m->queue[m->queue_i++] : 0xff; }
 	else *v=m->regs[reg];
 	return 0;
 }
@@ -109,6 +113,7 @@ static inline int t1_write(void *context, uint8_t reg, uint8_t v)
 			t1_peer_send(m,m->tx,m->tx_n);
 			struct t1_step *s=&m->steps[m->index-1];
 			m->queue_i=0; m->queue_n=s->rn; memcpy(m->queue,s->rx,s->rn);
+			m->queue_ready_at_ms=m->ms+s->response_delay_ms;
 			m->tx_n=m->tx_wanted=0;
 		}
 	}

@@ -1,3 +1,13 @@
+ifd-blade (0.1.6-1) unstable; urgency=medium
+
+  * Honor validated T=1 WTX requests when setting the whole-command deadline,
+    with a finite 60-second cap; retain the short timeout for silent cards.
+  * Test slow WTX responses, a bounded WTX flood and cleanup without APDU replay.
+  * Grant PC/SC access to members of the pcscd group through polkit.
+  * Add a focused JCAlgTest RSA hardware probe.
+
+ -- BogDan Vatra <bogdan@kde.org>  Wed, 21 Oct 2026 19:11:00 +0300
+
 ifd-blade (0.1.5-1) unstable; urgency=medium
 
   * Release qualification update.

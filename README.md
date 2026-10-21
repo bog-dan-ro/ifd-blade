@@ -69,8 +69,18 @@ pcsc_scan
 
 The helper never unloads a module. A stock module leaves T=1 unavailable.
 The IFD handler rejects T=1 if fast polling or realtime scheduling is absent.
-`pcscd` keeps its normal user and polkit authorization. Scheduling is set by
-systemd; the handler does not acquire scheduling capabilities.
+`pcscd` keeps its normal user. The package grants the `pcscd` group access to
+the PC/SC daemon and cards through polkit; other users retain the distribution
+policy. The packaged udev rule already restricts the reader to that group.
+Add a trusted account with `usermod -aG pcscd USER` and start a new login session.
+Scheduling is set by systemd; the handler does not acquire scheduling capabilities.
+
+For a card with the JCAlgTest 1.8.4 applet installed, the focused T=1 RSA
+probe can be built with `make pcsc-jcalgtest-rsa-probe` and run as a group member:
+`build/pcsc_jcalgtest_rsa_probe 2048`. It SELECTs that applet, clears its
+test state and requests a single RSA length check. A validated card S(WTX)
+extends a T=1 command's default 5-second deadline by its requested block wait,
+up to 60 seconds total. A card that sends nothing retains the short deadline.
 
 ## CLI and library
 
