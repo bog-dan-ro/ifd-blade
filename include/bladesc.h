@@ -165,8 +165,12 @@ int bsc_exchange(struct bsc_reader *reader, const struct bsc_options *options,
 		 const struct bsc_command *commands, size_t count,
 		 struct bsc_response *responses, struct bsc_result *result);
 
-/* Prepare only the reader clock/identity for subsequent presence polling.
- * No card activation or control writes. Reject while a session/cleanup is pending. */
+/* Reader initialization for presence polling, as Solaris stc_powerup at attach:
+ * start/verify the clock and identity, then apply the STC Plus reader setup.
+ * Contact sense depends on it: a powered-on reader reports no card until then.
+ * Requires the card off (control00, else EBUSY): call bsc_reader_recover first
+ * after a possible crash. No card activation or control writes. Reject while
+ * a session/cleanup is pending. */
 int bsc_reader_prepare(struct bsc_reader *reader, const struct bsc_options *options,
 		       struct bsc_result *result);
 /* Persistent session: begin resets once, collects ATR and sets protocol parameters.

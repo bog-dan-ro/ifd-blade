@@ -77,10 +77,12 @@ RESPONSECODE IFDHCreateChannelByName(DWORD lun, LPSTR device)
 		}
 		rc = bsc_linux_open(&bus, device, &linux_info);
 		if (!rc) rc = bsc_reader_create(&reader, &bus);
-		if (!rc) rc = bsc_reader_prepare(reader, &options, &state);
 		/* bsc_linux_open owns the adapter flock. Recover stale power/timing
-		 *left by a previous process before pcscd starts polling/activation. */
+		 *left by a previous process, then initialize the reader with the card
+		 *verified off. Without that setup a powered-on reader reports no card,
+		 *so pcscd would never power up a card inserted before it started. */
 		if (!rc) rc = bsc_reader_recover(reader, &options, &state);
+		if (!rc) rc = bsc_reader_prepare(reader, &options, &state);
 		if (rc) {
 			bsc_reader_destroy(reader); reader = NULL;
 			bsc_linux_close(&bus);

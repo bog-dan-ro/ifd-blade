@@ -545,6 +545,26 @@ static int ensure_clock(struct run *run)
 	return 0;
 }
 
+/* stc_plus_powerup (Solaris9 stc_powerup step4, an attach/resume operation):
+ * these are recovered writes, not invented timer fixes. They are also what
+ * enables contact sense: on a powered-on Blade (2026-11-15) IOConfig0x17 read
+ *00 with a card inserted until0x17<-2, then03. Unlike Solaris, every transfer
+ * failure aborts. Do not enable movement interrupts with no kernel handler;
+ * synchronous user-space polls status. Callers verify card control00 first. */
+static int reader_setup(struct run *run)
+{
+	uint8_t value;
+	int rc;
+	run->phase = "reader-config";
+	rc = write_reg(run, 0x1b, 1);
+	if (!rc) rc = write_reg(run, 0x00, 5);
+	if (!rc) rc = write_reg(run, 0x1c, 0xff);
+	if (!rc) rc = write_reg(run, IO, 2);
+	if (!rc) rc = read_reg(run, IO, &value);
+	if (!rc) rc = write_reg(run, IO, value & (uint8_t)~0x40);
+	return rc;
+}
+
 static int initialize(struct run *run)
 {
 	struct bsc_result *result = run->result;
@@ -565,15 +585,7 @@ static int initialize(struct run *run)
 	/* Configuration writes may take effect even when the bus reports failure. */
 	run->uart_dirty = 1;
 	result->uart_changed = 1;
-	/* stc_plus_powerup: these are recovered writes, not invented timer fixes.
-	 * Unlike Solaris, every transfer failure aborts. Do not enable movement
-	 * interrupts with no kernel handler; synchronous user-space polls status. */
-	rc = write_reg(run, 0x1b, 1);
-	if (!rc) rc = write_reg(run, 0x00, 5);
-	if (!rc) rc = write_reg(run, 0x1c, 0xff);
-	if (!rc) rc = write_reg(run, IO, 2);
-	if (!rc) rc = read_reg(run, IO, &value);
-	if (!rc) rc = write_reg(run, IO, value & (uint8_t)~0x40);
+	rc = reader_setup(run);
 	/* Capture default timer register readbacks; no PPS or speculative writes. */
 	for (uint8_t reg = 1; !rc && reg <= 0x0e; ++reg) {
 		rc = read_reg(run, reg, &value);
@@ -1384,7 +1396,16 @@ int bsc_reader_prepare(struct bsc_reader *reader, const struct bsc_options *opti
 	else if (!(rc = live_options(&run, options))) {
 		run.start = reader->bus.now_ms(reader->bus.context);
 		if (run.start < 0) rc = (int)run.start;
-		else { run.deadline = run.start + 2000; rc = ensure_clock(&run); }
+		else {
+			uint8_t control;
+			run.deadline = run.start + 2000;
+			rc = ensure_clock(&run);
+			/* Same card-off precondition as initialize(); never configure
+			 *IOConfig under a powered card. Recover deactivates first. */
+			if (!rc) rc = read_reg(&run, CONTROL, &control);
+			if (!rc && control != 0) rc = -EBUSY;
+			if (!rc) rc = reader_setup(&run);
+		}
 	}
 	result->primary_error = rc;
 	pthread_mutex_unlock(&reader->mutex);

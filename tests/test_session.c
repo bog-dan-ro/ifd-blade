@@ -58,7 +58,12 @@ int main(void)
 	struct bsc_presence presence;
 	const uint8_t bytes[] = {0,0x84,0,0};
 	struct bsc_command command = {bytes,4,0};
+	/* Powered-on reader: card inserted, IOConfig never written, sense reads 0.
+	 *Only prepare's reader setup makes the card visible to presence polling. */
+	assert(bsc_presence_sample(reader,&presence) == 0 && !presence.present);
 	assert(bsc_reader_prepare(reader,NULL,&result) == 0 && !m.releases);
+	assert(m.regs[0x17] == 3 && m.regs[0x1c] == 0xff && m.regs[0] == 5);
+	assert(bsc_presence_sample(reader,&presence) == 0 && presence.present && !m.active);
 	assert(bsc_session_transmit(reader,NULL,&command,&response,&result) == -ENOTCONN);
 	assert(bsc_session_begin(reader,NULL,&result) == 0);
 	int ops = m.operations;
@@ -76,6 +81,10 @@ int main(void)
 	assert(bsc_session_transmit(reader,NULL,&command,&response,&result) == -ENOTCONN);
 	assert(bsc_session_end(reader,NULL,&result) == 0);
 	off(&m,&result); bsc_reader_destroy(reader);
+	/* Never configure IOConfig under a powered card; the IFD recovers first. */
+	reader = create(&m); m.regs[0x19] = 0xd1;
+	assert(bsc_reader_prepare(reader,NULL,&result) == -EBUSY && !m.regs[0x17] && !m.regs[0x1c]);
+	m.regs[0x19] = 0; bsc_reader_destroy(reader);
 	reader = create(&m); m.specific = 1;
 	assert(bsc_session_begin(reader,NULL,&result) == 0 && m.active);
 	bsc_reader_destroy(reader);

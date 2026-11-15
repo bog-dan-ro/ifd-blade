@@ -62,7 +62,10 @@ static int read_reg(void *context, uint8_t reg, uint8_t *value)
 	if (rc) return rc;
 	assert(reg < 64);
 	if (reg == 0x3f) *value = 0x40;
-	else if (reg == 0x17) *value = (m->regs[reg] & (uint8_t)~1U) | (m->removed ? 0 : 1);
+	/* Measured on a powered-on Blade: IOConfig read00 with a card inserted
+	 *until0x17<-2, then03. Contact sense needs bit1 written. */
+	else if (reg == 0x17) *value = (m->regs[reg] & (uint8_t)~1U) |
+		(!m->removed && (m->regs[reg] & 2) ? 1 : 0);
 	else if (reg == 0x12) {
 		*value = 0;
 		if (m->active && m->regs[0x14] == 0) *value |= 0x18; /* Live TX status. */
