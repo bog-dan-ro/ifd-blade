@@ -1,3 +1,12 @@
+ifd-blade (0.1.7-1) unstable; urgency=medium
+
+  * Initialize STC Plus contact sensing when opening the reader, so cards
+    present at cold boot can be detected before activation.
+  * Recover stale card state before preparing the IFD channel and cover
+    the contact-sense initialization in the reader model tests.
+
+ -- BogDan Vatra <bogdan@kde.org>  Sun, 15 Nov 2026 17:00:00 +0200
+
 ifd-blade (0.1.6-1) unstable; urgency=medium
 
   * Honor validated T=1 WTX requests when setting the whole-command deadline,

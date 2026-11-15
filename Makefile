@@ -9,7 +9,7 @@ TRACEOBJ = $(BUILD)/frontend_trace.o
 LIBOBJ = $(BUILD)/core.o $(BUILD)/t1.o $(BUILD)/linux.o
 
 .PHONY: all check clean ifd check-ifd pcsc-probe pcsc-t1-probe pcsc-lifecycle-probe pcsc-jcalgtest-rsa-probe hardware-probes install
-VERSION = 0.1.6
+VERSION = 0.1.7
 PREFIX ?= /usr/local
 LIBDIR ?= $(PREFIX)/lib
 IFDDIR ?= $(LIBDIR)/pcsc/drivers
