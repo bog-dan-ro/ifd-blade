@@ -22,8 +22,8 @@ are rejected by the IFD frontend: every byte crosses a 100kHz SMBus, and above
 Di4 one transfer no longer fits within the card's character waiting time.
 The library contains broader protocol implementations covered by offline models;
 those paths are experimental until separately qualified on hardware.
-The validated cards are expired debit Card B, a healthcare T=1 card, and a Java
-Card ("JTaxCoreV1", TA1=18) at the negotiated Di4.
+The validated cards are expired debit Card B, and two T=1 cards at the negotiated
+Di4: a healthcare card (TA1=13) and a Java Card ("JTaxCoreV1", TA1=18).
 Hardware tests send artificial SELECTs and public application selections, without
 PIN attempts or application writes. Other cards must be qualified independently.
 
