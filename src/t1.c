@@ -58,6 +58,15 @@ static int recoverable(int rc)
 {
 	return rc == -ETIME || rc == -EBADMSG || rc == -EILSEQ || rc == -EPROTO;
 }
+/* -ECOMM from send: the block broke on the line (a character waiting time
+ * passed inside it, or the transmitter stopped) and the card answers it as
+ * an invalid block. Unlike a bus error this is not a doubt about our access
+ * to the reader, so the card's answer, or its silence, drives the normal
+ * T=1 error recovery. */
+static int sent(int rc)
+{
+	return rc == -ECOMM ? 0 : rc;
+}
 static int resync(struct bsc_t1_state *s, const struct bsc_t1_link *l)
 {
 	uint8_t tx[BSC_T1_FRAME_MAX], rx[BSC_T1_FRAME_MAX];
@@ -67,7 +76,7 @@ static int resync(struct bsc_t1_state *s, const struct bsc_t1_link *l)
 	if (!s->started) return -EPROTO;
 	for (unsigned int i=0; i<3; ++i) {
 		int rc = l->quiet(l->context);
-		if (!rc) { ++s->resyncs; rc = l->send(l->context,tx,tn); }
+		if (!rc) { ++s->resyncs; rc = sent(l->send(l->context,tx,tn)); }
 		if (!rc) { rn = sizeof(rx); rc = l->receive(l->context,rx,&rn,1); }
 		if (!rc) rc = bsc_t1_check(rx,rn,s->crc);
 		if (!rc && rx[1] == 0xe0) {
@@ -85,7 +94,7 @@ int bsc_t1_ifsd(struct bsc_t1_state *s, const struct bsc_t1_link *l, uint8_t val
 	if (!value || value == 255) return -EINVAL;
 	size_t tn = bsc_t1_encode(tx,s->crc,0xc1,&value,1), rn;
 	for (unsigned int i=0; i<3; ++i) {
-		int rc = l->send(l->context,tx,tn);
+		int rc = sent(l->send(l->context,tx,tn));
 		if (rc) return rc;
 		rn = sizeof(rx); rc = l->receive(l->context,rx,&rn,1);
 		if (!rc) rc = bsc_t1_check(rx,rn,s->crc);
@@ -112,7 +121,7 @@ int bsc_t1_exchange(struct bsc_t1_state *s, const struct bsc_t1_link *l,
 	/* With one-byte IFSC/IFSD the largest APDU/response needs >130k blocks.
 	 *A command deadline also bounds empty-chain/WTX floods. */
 	for (unsigned int turns=0; turns<262144; ++turns) {
-		int rc = l->send(l->context,tx,tn);
+		int rc = sent(l->send(l->context,tx,tn));
 		if (rc) return rc; /* Bus errors never authorize protocol retransmission. */
 		++s->blocks;
 		rn = sizeof(rx); rc = l->receive(l->context,rx,&rn,multiplier); multiplier = 1;

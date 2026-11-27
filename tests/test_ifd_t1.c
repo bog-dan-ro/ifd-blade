@@ -106,6 +106,24 @@ int main(void)
 	assert(IFDHSetProtocolParameters(lun,SCARD_PROTOCOL_T1,0,0,0,0)==IFD_SUCCESS && !model.index && model.operations==untouched);
 	assert(IFDHCloseChannel(lun)==IFD_SUCCESS);
 	unsetenv("BLADESC_T1_DEFAULT_SPEED");
+	/* A failed exchange powers a still-inserted card off. Later transmits
+	 *report a communication error: IFD_ICC_NOT_PRESENT would make pcscd mark
+	 *the reader absent until it restarts, since presence never changes. */
+	setenv("BLADESC_T1_DEFAULT_SPEED","1",1);
+	assert(IFDHCreateChannelByName(lun,"fake-ali1535")==IFD_SUCCESS);
+	length=sizeof(atr); assert(IFDHPowerICC(lun,IFD_POWER_UP,atr,&length)==IFD_SUCCESS);
+	assert(IFDHSetProtocolParameters(lun,SCARD_PROTOCOL_T1,0,0,0,0)==IFD_SUCCESS);
+	t1_add(&model,0,apdu,sizeof(apdu),0,(uint8_t[]){0x90,0},2);
+	model.fail_at=model.operations+5; length=sizeof(rx);
+	assert(IFDHTransmitToICC(lun,pci,apdu,sizeof(apdu),rx,&length,&received)==IFD_COMMUNICATION_ERROR && !model.active);
+	length=sizeof(rx);
+	assert(IFDHTransmitToICC(lun,pci,apdu,sizeof(apdu),rx,&length,&received)==IFD_COMMUNICATION_ERROR && !length);
+	assert(IFDHICCPresence(lun)==IFD_ICC_PRESENT);
+	length=sizeof(atr); assert(IFDHPowerICC(lun,IFD_POWER_UP,atr,&length)==IFD_SUCCESS && model.active);
+	length=sizeof(rx);
+	assert(IFDHTransmitToICC(lun,pci,apdu,sizeof(apdu),rx,&length,&received)==IFD_SUCCESS && length==2);
+	assert(IFDHCloseChannel(lun)==IFD_SUCCESS && !model.active);
+	unsetenv("BLADESC_T1_DEFAULT_SPEED");
 	/* Reject unqualified deployment/profile settings and always power off. */
  for (int mode=0;mode<5;++mode) {
   fast=mode!=0; policy=mode==1 ? SCHED_OTHER : SCHED_RR; priority=mode==2 ? 4 : 5;
@@ -127,6 +145,6 @@ int main(void)
  policy=SCHED_OTHER; length=sizeof(rx);
  assert(IFDHTransmitToICC(lun,pci,apdu,sizeof(apdu),rx,&length,&received)==IFD_PROTOCOL_NOT_SUPPORTED && !model.active && model.index==0);
  assert(IFDHCloseChannel(lun)==IFD_SUCCESS);
- puts("PASS: IFD T1 capability/mask/index, Di4 speed PPS with back-to-back blocks, refused-PPS fallback and per-card memory, opt-out, protocol PPS, whole case4, raw61xx, capacity preflight and over-response safety, persistent sequence, warm reset/off");
+ puts("PASS: IFD T1 capability/mask/index, Di4 speed PPS with back-to-back blocks, refused-PPS fallback and per-card memory, opt-out, protocol PPS, whole case4, raw61xx, capacity preflight and over-response safety, persistent sequence, warm reset/off, dropped card reported present");
 	return 0;
 }

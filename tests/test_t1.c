@@ -377,8 +377,58 @@ static void transmit_wait(void)
 	bsc_reader_destroy(reader);
 	puts("PASS: delayed TX-ready samples preserve checked polls without intra-block sleeps");
 }
+/* A host stall inside a block (2026-11-27: 13-17ms across one SMBus
+ * transfer, CWT 4.5ms) breaks it on the line: the card answers it as an
+ * invalid block while the transmitter never frees. Stop at once and let the
+ * T=1 error recovery resend, instead of polling to the 5s command deadline. */
+static void line_breaks(void)
+{
+	struct bsc_options options={.protocol=1,.receive_timeout_ms=5000};
+	struct bsc_result result;
+	for (int wtovf=1; wtovf>=0; --wtovf) {
+		/* The command I-block breaks after two bytes; the card asks for it
+		 *again with R(0, other error) and the resent block is answered. */
+		init(0,32); model.break_frame=1; model.break_after=2; model.break_wtovf=wtovf;
+		t1_add_broken(&model,0x82,NULL,0);
+		t1_add(&model,0,apdu,4,0,sw,2);
+		struct bsc_reader *reader=t1_reader(&model);
+		assert(!bsc_session_begin(reader,&options,&result));
+		int64_t start=model.ms;
+		assert(!bsc_session_transmit(reader,&options,&command,&response,&result));
+		assert(response.status_valid && response.sw1==0x90 && result.t1_retries==1);
+		assert(model.index==model.count && !model.collisions);
+		/* WTOVF stops at the next poll, a silent stall at the TRE bound. */
+		assert(model.ms-start < 200); /* model ms: 85 WTOVF, 100 stall; deadline 5000 */
+		assert(!bsc_session_end(reader,&options,&result) && result.cleanup_verified);
+		bsc_reader_destroy(reader);
+		/* The R block acknowledging a chained answer breaks after its NAD:
+		 *the card's error R block makes the host repeat that R block. */
+		init(0,32); model.break_frame=2; model.break_after=1; model.break_wtovf=wtovf;
+		t1_add(&model,0,apdu,4,0x20,(uint8_t[]){1,2,3},3);
+		t1_add_broken(&model,0x92,NULL,0);
+		t1_add(&model,0x90,NULL,0,0x40,sw,2);
+		reader=t1_reader(&model);
+		assert(!bsc_session_begin(reader,&options,&result));
+		assert(!bsc_session_transmit(reader,&options,&command,&response,&result));
+		assert(response.length==3 && response.bytes[2]==3 && response.sw1==0x90);
+		assert(result.t1_retries==1 && model.index==model.count && !model.collisions);
+		assert(!bsc_session_end(reader,&options,&result) && result.cleanup_verified);
+		bsc_reader_destroy(reader);
+	}
+	/* WTOVF latched before a block's first byte is block guard, not a break. */
+	init(0,32); model.wtovf=1;
+	t1_add(&model,0,apdu,4,0,sw,2);
+	struct bsc_reader *reader=t1_reader(&model);
+	assert(!bsc_session_begin(reader,&options,&result));
+	model.wtovf=1;
+	assert(!bsc_session_transmit(reader,&options,&command,&response,&result));
+	assert(!result.t1_retries && model.index==model.count);
+	assert(!bsc_session_end(reader,&options,&result));
+	bsc_reader_destroy(reader);
+	puts("PASS: a T=1 block broken on the line (WTOVF or a stalled transmitter) is answered and resent, not polled to the deadline; pre-block WTOVF ignored");
+}
 int main(void)
 {
-	checksum(); parameters(); blocks(); maximum(); registers(); sessions(); wtx_deadlines(); cleanup_faults(); transmit_wait();
+	checksum(); parameters(); blocks(); maximum(); registers(); sessions(); wtx_deadlines(); cleanup_faults(); transmit_wait(); line_breaks();
 	return 0;
 }

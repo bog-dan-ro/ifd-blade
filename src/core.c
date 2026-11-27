@@ -19,6 +19,10 @@
 #define FIFO 0x16
 #define FIFO_CONFIG 0x14
 #define IRQ_CONTROL 0x11
+/* ADR_ITStatus INTR_STATUS_WTOVF (findings/smartcard/stc_register_map.md).
+ * Traces of 2026-11-27 show it latched: one STATUS read reports it (14/1c),
+ * the next does not. */
+#define STATUS_WTOVF 0x04
 #define T1_WTX_COMMAND_LIMIT_MS 60000
 
 struct run {
@@ -811,13 +815,22 @@ static int send_bytes(struct run *run, const uint8_t *bytes, size_t length)
 	}
 	/* See T1_FAST_MIN_ETU: no ready poll, and no mid-block contact check
 	 *(its two reads take ~2ms, past CWT); receive checks contacts next. */
-	const int back_to_back = run->result->protocol == BSC_PROTOCOL_T1 &&
-		run->result->t1.etu && run->result->t1.etu <= T1_FAST_MIN_ETU;
+	const int t1 = run->result->protocol == BSC_PROTOCOL_T1;
+	const int back_to_back = t1 && run->result->t1.etu && run->result->t1.etu <= T1_FAST_MIN_ETU;
+	/* A T=1 character normally frees the transmitter within one character
+	 *time (1.25ms at ETU372); four characters plus 10ms of SMBus slack. */
+	const int64_t tre_limit_ms = t1 ? (int64_t)((48U*run->result->t1.etu+3579)/3580+10) : 0;
 	for (size_t i = 0; !rc && i < length; ++i) {
 		unsigned int polls = 0;
+		int64_t busy_since = -1;
 		if (back_to_back && i) goto write_byte;
 		for (;;) {
-			if (run->result->protocol == BSC_PROTOCOL_T1) {
+			if (t1) {
+				/* Sampled before STATUS: a not-ready answer that began this
+				 *long after the first one is a real stall, even if this
+				 *thread was preempted between the clock and the read. */
+				const int64_t sampled = run->reader->bus.now_ms(run->reader->bus.context);
+				if (sampled < 0) { rc = (int)sampled; break; }
 				/* Check contacts at the start and every16 bytes/polls. Status
 				 *movement still fails immediately; RX checks contacts too.
 				 *Avoid two extra SMBus transfers on every TX-ready sample. */
@@ -832,13 +845,25 @@ static int send_bytes(struct run *run, const uint8_t *bytes, size_t length)
 					}
 				}
 				++polls;
+				/* WTOVF inside a block: the line stayed idle for a whole
+				 *character waiting time after one of its characters (a
+				 *host stall across an SMBus transfer, measured 13-17ms on
+				 *2026-11-27). The card has dropped the block and answers
+				 *it; writing on would collide with that answer and the
+				 *transmitter never frees again. Stop and receive instead.
+				 *Before the first character, a gap is only block guard. */
+				if (!rc && i && (status & STATUS_WTOVF)) rc = -ECOMM;
+				if (!rc && !(status & 8)) {
+					if (busy_since < 0) busy_since = sampled;
+					else if (sampled-busy_since >= tre_limit_ms) rc = -ECOMM;
+				}
 			} else rc = command_status(run, &status);
 			if (rc || (status & 8)) break;
 			/* A 2ms sleep after a not-ready sample produced 6ms DATA
 			 * gaps on the T=1 CWI5 card. Each checked SMBus sample already
 			 * takes time; keep polling under the existing deadline/cancel
 			 * gates instead of adding a delay within a T=1 block. */
-			if (run->result->protocol == BSC_PROTOCOL_T1) continue;
+			if (t1) continue;
 			rc = wait_ms(run, 2);
 			if (rc) break;
 		}

@@ -18,6 +18,12 @@ static struct bsc_reader *reader;
 static struct bsc_result state;
 static DWORD slot;
 static int powered;
+/* The card is still inserted but a failed exchange powered it off. Report
+ * that as a communication error, never as IFD_ICC_NOT_PRESENT: pcscd marks
+ * the reader SCARD_ABSENT on a transmit that returns it (winscard.c,
+ * SCardTransmit) and only an absent-to-present change seen by its event
+ * thread clears that, which a card that never left never produces. */
+static int dropped;
 static struct bsc_options options;
 static struct bsc_linux_info linux_info;
 
@@ -69,7 +75,7 @@ static int valid(DWORD lun) { return reader && lun == slot; }
 static int close_reader(void)
 {
 	int rc = bsc_session_end(reader, &options, &state);
-	powered = 0;
+	powered = 0; dropped = 0;
 	/* Destroy retries pending cleanup once; release resources and preserve
 	 *the first failure even when a physical shutdown cannot be verified. */
 	bsc_reader_destroy(reader); reader = NULL;
@@ -178,7 +184,7 @@ RESPONSECODE IFDHSetProtocolParameters(DWORD lun, DWORD protocol, UCHAR flags,
 	(void)pts2; (void)pts3;
 	pthread_mutex_lock(&mutex);
 	if (!valid(lun)) code = IFD_NO_SUCH_DEVICE;
-	else if (!powered) code = IFD_ICC_NOT_PRESENT;
+	else if (!powered) code = dropped ? IFD_COMMUNICATION_ERROR : IFD_ICC_NOT_PRESENT;
 	else if (protocol != SCARD_PROTOCOL_T0 && protocol != SCARD_PROTOCOL_T1) code = IFD_PROTOCOL_NOT_SUPPORTED;
 	else if (!(state.atr_info.protocols & protocol)) code = IFD_PROTOCOL_NOT_SUPPORTED;
 	else if (flags & ~IFD_NEGOTIATE_PTS1) code = IFD_ERROR_PTS_FAILURE;
@@ -200,7 +206,9 @@ RESPONSECODE IFDHSetProtocolParameters(DWORD lun, DWORD protocol, UCHAR flags,
 			(void)bsc_session_end(reader,&options,&state); powered=0;
 			code=IFD_PROTOCOL_NOT_SUPPORTED;
 		}
-		if (rc && (state.cleanup_verified || state.cleanup_error)) powered = 0;
+		if (rc && (state.cleanup_verified || state.cleanup_error)) {
+			powered = 0; dropped = rc != -ENOMEDIUM && rc != -ENOTCONN;
+		}
 	}
 	bsc_trace_flush(&trace_buffer,stderr);
 	pthread_mutex_unlock(&mutex);
@@ -217,7 +225,7 @@ RESPONSECODE IFDHPowerICC(DWORD lun, DWORD action, PUCHAR atr, PDWORD length)
 		if (valid(lun)) {
 			if (action == IFD_POWER_DOWN) {
 				code = error_code(bsc_session_end(reader,&options,&state));
-				powered = 0;
+				powered = 0; dropped = 0;
 				if (atr && capacity) memset(atr,0,capacity < BSC_ATR_MAX ? capacity : BSC_ATR_MAX);
 			} else if (action != IFD_POWER_UP && action != IFD_RESET) code = IFD_NOT_SUPPORTED;
 			else if (!atr || capacity < BSC_ATR_MAX) code = IFD_ERROR_INSUFFICIENT_BUFFER;
@@ -226,7 +234,7 @@ RESPONSECODE IFDHPowerICC(DWORD lun, DWORD action, PUCHAR atr, PDWORD length)
 					: bsc_session_begin(reader,&options,&state);
 				if (rc) { code = error_code(rc); powered = 0; }
 				else {
-					powered = 1; memcpy(atr,state.atr,state.atr_length);
+					powered = 1; dropped = 0; memcpy(atr,state.atr,state.atr_length);
 					*length = (DWORD)state.atr_length; code = IFD_SUCCESS;
 					if (!supported_profile()) {
 						(void)bsc_session_end(reader,&options,&state); powered=0;
@@ -249,7 +257,7 @@ RESPONSECODE IFDHTransmitToICC(DWORD lun, SCARD_IO_HEADER pci, PUCHAR tx,
 		DWORD capacity = *rx_length;
 		*rx_length = 0;
 		if (valid(lun)) {
-			if (!powered) code = IFD_ICC_NOT_PRESENT;
+			if (!powered) code = dropped ? IFD_COMMUNICATION_ERROR : IFD_ICC_NOT_PRESENT;
 			else if (!supported_profile()) {
 				(void)bsc_session_end(reader,&options,&state); powered=0;
 				code=IFD_PROTOCOL_NOT_SUPPORTED;
@@ -283,7 +291,9 @@ RESPONSECODE IFDHTransmitToICC(DWORD lun, SCARD_IO_HEADER pci, PUCHAR tx,
 							 *that follows negotiates the default speed. */
 							if (state.protocol && state.t1.ta1 != 0x11 &&
 							    rc != -ENOMEDIUM && rc != -ENOTCONN) remember_slow_card();
-							if (state.cleanup_verified || state.cleanup_error) powered = 0;
+							if (state.cleanup_verified || state.cleanup_error) {
+								powered = 0; dropped = rc != -ENOMEDIUM && rc != -ENOTCONN;
+							}
 						}
 						free(response);
 					}
@@ -302,7 +312,7 @@ RESPONSECODE IFDHICCPresence(DWORD lun)
 	if (valid(lun)) {
 		struct bsc_presence presence;
 		int rc = bsc_presence_sample(reader,&presence);
-		if (rc || !presence.present) { powered = 0; memset(state.atr,0,sizeof(state.atr)); state.atr_length = 0; }
+		if (rc || !presence.present) { powered = 0; dropped = 0; memset(state.atr,0,sizeof(state.atr)); state.atr_length = 0; }
 		code = rc ? error_code(rc) : presence.present ? IFD_ICC_PRESENT : IFD_ICC_NOT_PRESENT;
 	}
 	bsc_trace_flush(&trace_buffer,stderr);

@@ -20,6 +20,11 @@ session. `BLADESC_T1_DEFAULT_SPEED=1` in pcscd's environment keeps every card at
 the default speed. Speeds faster than ETU94 (Di8 and up), CRC and inverse cards
 are rejected by the IFD frontend: every byte crosses a 100kHz SMBus, and above
 Di4 one transfer no longer fits within the card's character waiting time.
+For the same reason a host stall inside a block (13-17ms measured under pcscd)
+breaks it on the line: the handler stops when the reader reports a waiting-time
+overflow or its transmitter stays busy, and the T=1 error recovery resends the
+block. A card powered off by a failed exchange stays reported present, so pcscd
+powers it up again for the next connection.
 The library contains broader protocol implementations covered by offline models;
 those paths are experimental until separately qualified on hardware.
 The validated cards are expired debit Card B, and two T=1 cards at the negotiated
