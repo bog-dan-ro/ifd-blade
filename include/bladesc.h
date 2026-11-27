@@ -192,6 +192,9 @@ int bsc_session_transmit(struct bsc_reader *reader, const struct bsc_options *op
 			 struct bsc_result *result);
 int bsc_session_end(struct bsc_reader *reader, const struct bsc_options *options,
 		    struct bsc_result *result);
+/* The fastest T=1 Fi/Di byte this reader sustains for the card's offer
+ *(ETU>=94, CWT>=1ms); 0x11 when only the default speed qualifies. */
+uint8_t bsc_t1_fast_ta1(const struct bsc_t1_parameters *offered);
 /* PPS is allowed once after ATR and before any command, in negotiable mode.
  * ta1 is the requested Fi/Di byte for the selected protocol; a valid response
  * without PPS1 keeps372/1.

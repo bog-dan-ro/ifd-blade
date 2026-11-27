@@ -165,6 +165,18 @@ int bsc_t0_parameters(const uint8_t *atr, size_t length,
 	return 0;
 }
 
+/* Faster T=1 on this reader (2026-11-27, findings/smartcard/t1_speed_2026-11-27.md).
+ * Every byte crosses the 100kHz SMBus: one DATA write takes ~0.5ms, a
+ * STATUS read about as long. At ETU<=T1_FAST_MIN_ETU a character (12 ETU,
+ * 0.31ms at ETU94) leaves the UART before the next write can land, so a
+ * block is written back to back with no ready poll after its first byte;
+ * at slower ETUs the poll stays. ETU94 (Fi372/Di4) ran 60/60 clean, idle
+ * and loaded; ETU46 failed 1 in 20; ETU32 always fails (CWT 0.38ms is less
+ * than one write). So never pick a faster ETU than 94, and keep CWT at least
+ * T1_FAST_MIN_CWT cycles (1ms at the measured 3.58MHz clock), twice a write. */
+#define T1_FAST_MIN_ETU 94U
+#define T1_FAST_MIN_CWT 3580U
+
 static int timing_t1(struct bsc_t1_parameters *p, uint8_t ta1)
 {
 	unsigned int f=fi[ta1 >> 4], d=di[ta1 & 15];
@@ -181,6 +193,29 @@ static int timing_t1(struct bsc_t1_parameters *p, uint8_t ta1)
 	if (p->cwt < (uint32_t)p->cgt*etu) return -EPROTONOSUPPORT;
 	p->bwt=11U*etu+(1U << p->bwi)*960U*372U;
 	return 0;
+}
+
+uint8_t bsc_t1_fast_ta1(const struct bsc_t1_parameters *offered)
+{
+	uint8_t best = 0x11;
+	unsigned int best_etu = 372;
+	if (!offered || offered->specific_mode) return best;
+	unsigned int af = fi[offered->offered_ta1 >> 4], ad = di[offered->offered_ta1 & 15];
+	if (!af || !ad || offered->cwi > 15) return best;
+	for (unsigned int fc = 1; fc < 16; ++fc) {
+		for (unsigned int dc = 1; dc < 16; ++dc) {
+			unsigned int f = fi[fc], d = di[dc];
+			if (!f || !d || f < 372 || f > af || d > ad) continue;
+			unsigned int etu = f / d; etu += etu & 1;
+			if (etu < T1_FAST_MIN_ETU || etu >= best_etu) continue;
+			if ((11U + (1U << offered->cwi)) * etu < T1_FAST_MIN_CWT) continue;
+			struct bsc_t1_parameters p = *offered;
+			uint8_t ta1 = (uint8_t)(fc << 4 | dc);
+			if (timing_t1(&p, ta1)) continue;
+			best = ta1; best_etu = etu;
+		}
+	}
+	return best;
 }
 int bsc_t1_parameters(const uint8_t *atr, size_t length, struct bsc_t1_parameters *out)
 {
@@ -774,8 +809,13 @@ static int send_bytes(struct run *run, const uint8_t *bytes, size_t length)
 		run->irq_dirty = 1;
 		rc = write_reg(run, IRQ_CONTROL, run->saved_irq | 8);
 	}
+	/* See T1_FAST_MIN_ETU: no ready poll, and no mid-block contact check
+	 *(its two reads take ~2ms, past CWT); receive checks contacts next. */
+	const int back_to_back = run->result->protocol == BSC_PROTOCOL_T1 &&
+		run->result->t1.etu && run->result->t1.etu <= T1_FAST_MIN_ETU;
 	for (size_t i = 0; !rc && i < length; ++i) {
 		unsigned int polls = 0;
+		if (back_to_back && i) goto write_byte;
 		for (;;) {
 			if (run->result->protocol == BSC_PROTOCOL_T1) {
 				/* Check contacts at the start and every16 bytes/polls. Status
@@ -803,6 +843,7 @@ static int send_bytes(struct run *run, const uint8_t *bytes, size_t length)
 			if (rc) break;
 		}
 		if (rc) break;
+write_byte:
 		rc = gate(run);
 		if (!rc) {
 			rc = direct_write(run, FIFO, bytes[i]);

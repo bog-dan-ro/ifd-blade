@@ -153,8 +153,36 @@ static void require_off(const struct model *model, const struct bsc_result *resu
 	if (result->card_owned) assert(model->regs[0x19] == 0);
 }
 
+static uint8_t fast_for(const uint8_t *atr, size_t n)
+{
+	struct bsc_t1_parameters p;
+	assert(!bsc_t1_parameters(atr, n, &p));
+	return bsc_t1_fast_ta1(&p);
+}
+static void test_t1_fast_policy(void)
+{
+	/* The JTaxCoreV1 card: offers Fi372/Di12 (ETU31), CWI5 -> Di4 (ETU94). */
+	const uint8_t jtax[]={0x3b,0xfa,0x18,0,0,0x81,0x31,0xfe,0x45,0x4a,0x54,0x61,0x78,0x43,
+		0x6f,0x72,0x65,0x56,0x31,0xb2};
+	assert(fast_for(jtax,sizeof(jtax))==0x13);
+	/* Healthcare-style TA1=13 keeps Di4; default-only cards stay at 0x11. */
+	const uint8_t di4[]={0x3b,0xf0,0x13,0,0,0x81,0x31,0xfe,0x45,0xe8};
+	assert(fast_for(di4,sizeof(di4))==0x13);
+	const uint8_t def[]={0x3b,0xf0,0x11,0,0,0x81,0x31,0xfe,0x45,0xea};
+	assert(fast_for(def,sizeof(def))==0x11);
+	/* CWI4 (27 ETU): ETU94 gives CWT<1ms, so only Di2 (ETU186) qualifies. */
+	const uint8_t cwi4[]={0x3b,0xf0,0x18,0,0,0x81,0x31,0xfe,0x44,0xe2};
+	assert(fast_for(cwi4,sizeof(cwi4))==0x12);
+	/* Fi512/Di32 offer: the fastest qualifying pair is still ETU94. */
+	const uint8_t f512[]={0x3b,0xf0,0x96,0,0,0x81,0x31,0xfe,0x45,0x6d};
+	assert(fast_for(f512,sizeof(f512))==0x13);
+	assert(bsc_t1_fast_ta1(NULL)==0x11);
+	puts("PASS: T1 speed policy: fastest offered Fi/Di with ETU>=94 and CWT>=1ms, default otherwise");
+}
+
 int main(void)
 {
+	test_t1_fast_policy();
 	struct model model;
 	struct bsc_reader *reader;
 	struct bsc_result result;

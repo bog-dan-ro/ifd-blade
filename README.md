@@ -11,12 +11,19 @@ One adapter and one slot. The IFD handler accepts direct convention:
 | Protocol | Profile |
 | --- | --- |
 | T=0 | ETU372 or ETU94; WI10 |
-| T=1 | F372/D1, LRC, CWI at least5, BWI4; patched ALI1535 polling enabled; worker scheduled SCHED_RR with priority at least5 |
+| T=1 | F372/D1, or the fastest speed the card offers down to ETU94 (e.g. Fi372/Di4, four times faster) with CWT at least 1ms; LRC, CWI at least5, BWI4; patched ALI1535 polling enabled; worker scheduled SCHED_RR with priority at least5 |
 
-T=1 faster PPS, CRC and inverse cards are rejected by the IFD frontend.
+The IFD handler negotiates the faster T=1 speed itself when pcscd asks for none
+(pcscd normally does), like libccid. If the card refuses or fails at it, the
+handler falls back to the default speed and remembers that card for its next
+session. `BLADESC_T1_DEFAULT_SPEED=1` in pcscd's environment keeps every card at
+the default speed. Speeds faster than ETU94 (Di8 and up), CRC and inverse cards
+are rejected by the IFD frontend: every byte crosses a 100kHz SMBus, and above
+Di4 one transfer no longer fits within the card's character waiting time.
 The library contains broader protocol implementations covered by offline models;
 those paths are experimental until separately qualified on hardware.
-The validated cards are expired debit Card B and a healthcare T=1 card.
+The validated cards are expired debit Card B, a healthcare T=1 card, and a Java
+Card ("JTaxCoreV1", TA1=18) at the negotiated Di4.
 Hardware tests send artificial SELECTs and public application selections, without
 PIN attempts or application writes. Other cards must be qualified independently.
 

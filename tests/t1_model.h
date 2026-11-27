@@ -19,7 +19,7 @@ struct t1_model {
 	uint8_t regs[64], atr[33], queue[1024], tx[260];
 	size_t atr_n;
 	int crc, active, releases, quiets, operations, fail_at, cancel_at, cancelled, ts_clears;
-	int tx_busy_samples, tx_busy_left, tx_sleeps;
+	int tx_busy_samples, tx_busy_left, tx_sleeps, tx_midframe_status;
 	int64_t tx_last_ms, tx_max_gap;
 	int64_t ms;
 	int64_t queue_ready_at_ms;
@@ -73,6 +73,7 @@ static inline int t1_read(void *context, uint8_t reg, uint8_t *v)
 	struct t1_model *m=context;
 	int rc=t1_fault(m); if (rc) return rc;
 	if (reg == 0x12) {
+		if (m->tx_n) ++m->tx_midframe_status; /* a ready poll inside a frame */
 		int ready=m->active && !m->regs[0x14];
 		if (ready && m->tx_busy_left) { --m->tx_busy_left; ready=0; }
 		*v=(uint8_t)((ready ? 8 : 0) | (m->regs[0x14] && m->queue_i < m->queue_n &&

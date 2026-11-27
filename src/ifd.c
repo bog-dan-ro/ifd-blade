@@ -21,6 +21,29 @@ static int powered;
 static struct bsc_options options;
 static struct bsc_linux_info linux_info;
 
+/* A card that failed at the faster T=1 speed: its next session stays at
+ *the default speed. One entry is enough for a one-slot reader. */
+static uint8_t slow_atr[BSC_ATR_MAX];
+static size_t slow_atr_length;
+
+static void remember_slow_card(void)
+{
+	if (state.atr_length > sizeof(slow_atr)) return;
+	memcpy(slow_atr, state.atr, state.atr_length);
+	slow_atr_length = state.atr_length;
+}
+/* The Fi/Di byte to negotiate for T=1 when pcscd asks for no particular
+ *speed (as it does), like libccid: the fastest this reader sustains, unless
+ *BLADESC_T1_DEFAULT_SPEED=1 or this card already failed at it. 0 = none. */
+static uint8_t t1_wanted_ta1(void)
+{
+	const char *opt = getenv("BLADESC_T1_DEFAULT_SPEED");
+	if (opt && !strcmp(opt, "1")) return 0;
+	if (slow_atr_length && state.atr_length == slow_atr_length &&
+	    !memcmp(state.atr, slow_atr, slow_atr_length)) return 0;
+	uint8_t fast = bsc_t1_fast_ta1(&state.t1);
+	return fast == 0x11 ? 0 : fast;
+}
 static int supported_profile(void)
 {
 	if (state.atr_info.inverse) return 0;
@@ -28,7 +51,8 @@ static int supported_profile(void)
 	struct sched_param schedule;
 	return linux_info.reader_fast_poll && sched_getscheduler(0)==SCHED_RR &&
 		!sched_getparam(0,&schedule) && schedule.sched_priority>=5 &&
-		state.t1.ta1==0x11 && !state.t1.crc && state.t1.cwi>=5 && state.t1.bwi==4;
+		(state.t1.ta1==0x11 || state.t1.ta1==bsc_t1_fast_ta1(&state.t1)) &&
+		!state.t1.crc && state.t1.cwi>=5 && state.t1.bwi==4;
 }
 static struct bsc_trace_buffer trace_buffer;
 
@@ -158,10 +182,19 @@ RESPONSECODE IFDHSetProtocolParameters(DWORD lun, DWORD protocol, UCHAR flags,
 	else if (protocol != SCARD_PROTOCOL_T0 && protocol != SCARD_PROTOCOL_T1) code = IFD_PROTOCOL_NOT_SUPPORTED;
 	else if (!(state.atr_info.protocols & protocol)) code = IFD_PROTOCOL_NOT_SUPPORTED;
 	else if (flags & ~IFD_NEGOTIATE_PTS1) code = IFD_ERROR_PTS_FAILURE;
-	else if (protocol==SCARD_PROTOCOL_T1 && flags && pts1!=0x11) code = IFD_ERROR_PTS_FAILURE;
+	else if (protocol==SCARD_PROTOCOL_T1 && flags && pts1!=0x11 &&
+		 pts1!=bsc_t1_fast_ta1(&state.t1)) code = IFD_ERROR_PTS_FAILURE;
 	else {
-		int rc = bsc_session_set_protocol(reader,&options,protocol == SCARD_PROTOCOL_T1 ? 1 : 0,
-			flags ? pts1 : 0,&state);
+		const unsigned int t1 = protocol == SCARD_PROTOCOL_T1;
+		const uint8_t ta1 = flags ? pts1 : t1 ? t1_wanted_ta1() : 0;
+		int rc = bsc_session_set_protocol(reader,&options,t1,ta1,&state);
+		if (rc && t1 && !flags && ta1) {
+			/* Our own speed choice failed and deactivated the card:
+			 *remember it, power up again and stay at the default speed. */
+			remember_slow_card();
+			rc = bsc_session_begin(reader,&options,&state);
+			if (!rc) rc = bsc_session_set_protocol(reader,&options,1,0,&state);
+		}
 		code = rc ? IFD_ERROR_PTS_FAILURE : IFD_SUCCESS;
 		if (!rc && !supported_profile()) {
 			(void)bsc_session_end(reader,&options,&state); powered=0;
@@ -245,7 +278,13 @@ RESPONSECODE IFDHTransmitToICC(DWORD lun, SCARD_IO_HEADER pci, PUCHAR tx,
 							rx[response->length] = response->sw1; rx[response->length+1] = response->sw2;
 							*rx_length = (DWORD)response->length+2;
 							if (received) *received = (SCARD_IO_HEADER){.Protocol=state.protocol,.Length=sizeof(*received)};
-						} else if (state.cleanup_verified || state.cleanup_error) powered = 0;
+						} else {
+							/* A failure at the faster speed: the reconnect
+							 *that follows negotiates the default speed. */
+							if (state.protocol && state.t1.ta1 != 0x11 &&
+							    rc != -ENOMEDIUM && rc != -ENOTCONN) remember_slow_card();
+							if (state.cleanup_verified || state.cleanup_error) powered = 0;
+						}
 						free(response);
 					}
 				}
