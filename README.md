@@ -4,6 +4,8 @@ PC/SC IFD3 handler, C11 library and `bladesc` CLI for the Sun Blade **STC Plus**
 contact smartcard reader at address **0x20** on the **ALI1535 SMBus** adapter.
 License: **LGPL-2.1-or-later**, see [COPYING](COPYING).
 
+Report all `ifd-blade` issues in the [Sun issue tracker](https://github.com/bog-dan-ro/sun/issues).
+
 ## Supported release profiles
 
 One adapter and one slot. The IFD handler accepts direct convention:
