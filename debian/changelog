@@ -1,3 +1,13 @@
+ifd-blade (0.1.8-1) unstable; urgency=medium
+
+  * Negotiate faster T=1 speeds, up to ETU94, when pcscd asks for no speed
+    (BLADESC_T1_DEFAULT_SPEED=1 opts out).
+  * Recover T=1 blocks broken by a host stall instead of timing out, and
+    report a card powered off by a failed exchange as a communication error
+    rather than as absent, so pcscd does not leave the reader empty.
+
+ -- BogDan Vatra <bogdan@kde.org>  Sat, 28 Nov 2026 13:12:21 +0200
+
 ifd-blade (0.1.7-1) unstable; urgency=medium
 
   * Initialize STC Plus contact sensing when opening the reader, so cards
